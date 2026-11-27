@@ -81,3 +81,18 @@ domain models with unit tests.
 
 Project tooling (`backend/pyproject.toml`, pytest, ruff), then domain models with
 unit tests, starting with the MappingProxyType serialization test (risk R8).
+
+## Day 1 (continued) — Incident Domain Model
+
+### Completed
+
+- Implemented `Incident` with UTC/window validation and the §5.3 lifecycle via `transition_to()`.
+- Added `IncidentId`, `ServiceId`, `UtcDatetime` types and domain errors.
+- Moved pydantic to runtime dependencies.
+- 98 tests passing; Ruff lint and format clean.
+- Added standalone TypeAdapter tests for IncidentId/ServiceId; found and fixed BUG-001 (bytes accepted).
+- Final: 158 tests passing; Ruff lint and format clean.
+
+### Pending
+
+- Developer review, then commit.

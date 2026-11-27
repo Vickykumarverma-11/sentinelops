@@ -82,3 +82,68 @@ ceiling is enforced by rejecting a breaching scenario config
 (`ScenarioConfigurationError`) rather than clamping the generated values.
 
 **Not done:** no dependencies, no code, no commit. Awaiting final documentation review.
+
+---
+
+## 2026-11-27 — Incident domain model (DOMAIN_MODEL.md §5.3)
+
+**Starting state (found, not written in this step):** `backend/pyproject.toml`,
+`domain/enums.py` (Severity, IncidentStatus), `domain/identifiers.py`
+(`generate_incident_id`, `validate_incident_id`; SHA-256 over
+`scenario_id:seed`, first 6 hex chars, uppercase), and
+`tests/test_identifiers.py` (14 tests passing).
+
+**Changes:**
+
+- `backend/pyproject.toml`: moved `pydantic>=2.0,<3.0` from the `dev` extra to
+  `[project].dependencies`, because the domain imports it at runtime. No new
+  package was installed; pydantic 2.14.4 was already present.
+- `domain/errors.py` (new): `DomainError` and `InvalidIncidentTransitionError`
+  (carries `current` / `requested`).
+- `domain/datetimes.py` (new): `UtcDatetime` = `Annotated[datetime, Strict(), AfterValidator(ensure_utc)]`.
+  - Naive datetimes and non-zero offsets are rejected.
+  - A zero offset is normalized to `datetime.UTC`.
+  - `Strict()` stops Pydantic from coercing ints or strings in Python mode.
+    JSON ISO strings are still accepted.
+- `domain/identifiers.py` (additive): `IncidentId` (wraps `validate_incident_id`)
+  and `ServiceId` (pattern `^[a-z][a-z0-9-]{1,39}$`). The existing functions are
+  unchanged.
+- `domain/incident.py` (new):
+  - `Incident` is frozen, with `extra="forbid"`.
+  - Title is 1–200 chars. Window rules: start < end, start ≤ detected ≤ end,
+    duration ≤ `MAX_INCIDENT_WINDOW` (6h, inclusive).
+  - `ALLOWED_INCIDENT_TRANSITIONS` is a read-only mapping holding exactly the 7
+    edges of the §5.3 diagram.
+  - `transition_to()` returns a new instance, rebuilt via `model_validate`
+    because `model_copy(update=...)` skips validation. It raises
+    `InvalidIncidentTransitionError` for forbidden pairs and `TypeError` for
+    non-`IncidentStatus` input.
+- `tests/test_incident.py` (new): 84 tests.
+  - All 25 status pairs, each its own case (7 permitted, 18 forbidden), against
+    an expected table written literally from the diagram, not imported from
+    production code.
+  - Title, ID, service ID, UTC, ordering, window-length boundaries, field
+    exclusion and immutability.
+
+**Decisions within the approved spec:**
+
+- Whitespace-only titles are accepted. The spec says only "1–200 chars", and the
+  developer didn't request a stricter rule.
+- `status` is required with no default. The spec gives none.
+
+**Not done:** no other models, no architecture doc changes, no commit.
+
+---
+
+## 2026-11-27 — Standalone IncidentId / ServiceId type tests
+
+- `tests/test_identifier_types.py` (new, 60 tests): validates `IncidentId` and
+  `ServiceId` directly via `pydantic.TypeAdapter`. Covers valid values, invalid
+  formats (length boundaries, case, separators, whitespace, trailing newline,
+  non-ASCII), non-string Python inputs (int, float, bool, None, bytes, list,
+  dict), and JSON string vs non-string input.
+- **Defect found by these tests:** both types accepted `bytes`, because
+  Pydantic's lax mode decodes `bytes` to `str` (BUG-001).
+- `domain/identifiers.py`: added `Strict()` to the `IncidentId` and `ServiceId`
+  annotated types. `generate_incident_id` and `validate_incident_id` are
+  unchanged, and so is `tests/test_identifiers.py`.
