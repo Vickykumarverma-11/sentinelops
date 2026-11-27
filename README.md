@@ -18,10 +18,4 @@ diagnostics, controlled AI tool execution, and measurable evaluation.
 - Pydantic
 - Pytest
 
-## Budget
-
-Strictly ₹0. Local-first development using free and open-source tools.
-
-## Project Status
-
-Day 1 - Foundation and architecture design.
+ 
