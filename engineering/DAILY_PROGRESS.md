@@ -96,3 +96,20 @@ unit tests, starting with the MappingProxyType serialization test (risk R8).
 ### Pending
 
 - Developer review, then commit.
+
+## Day 1 (continued) — Service and Dependency Domain Models
+
+### Completed
+
+- Implemented immutable `Service` and `Dependency` Pydantic models.
+- Added `ServiceKind`, `DependencyKind`, and `Criticality` enums.
+- Implemented immutable `ServiceTopology` with service and dependency validation.
+- Added duplicate ID/edge, unknown endpoint, dependency target-kind, and cycle validation.
+- Implemented `dependencies_of()`, `dependents_of()`, and `transitive_dependents()`.
+- Added tests for direct and indirect dependency traversal and the approved E1–E7 topology.
+- Full backend suite: 200 tests passed.
+- Ruff lint and format checks passed.
+
+### Next Milestone
+
+Review and commit the Service, Dependency, and ServiceTopology domain implementation.

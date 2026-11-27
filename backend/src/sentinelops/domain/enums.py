@@ -14,3 +14,20 @@ class IncidentStatus(StrEnum):
     DIAGNOSED = "diagnosed"
     INCONCLUSIVE = "inconclusive"
     RESOLVED = "resolved"
+
+
+class ServiceKind(StrEnum):
+    APPLICATION = "application"
+    DATABASE = "database"
+    CACHE = "cache"
+
+
+class DependencyKind(StrEnum):
+    SYNC_RPC = "sync_rpc"
+    DATABASE = "database"
+    CACHE = "cache"
+
+
+class Criticality(StrEnum):
+    HARD = "hard"
+    SOFT = "soft"

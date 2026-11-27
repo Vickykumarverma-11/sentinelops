@@ -56,3 +56,39 @@ Commands run from `backend/`.
 | `../.venv/bin/ruff format --check .` | 10 files already formatted |
 
 Per file: `test_identifier_types.py` 60, `test_identifiers.py` 14, `test_incident.py` 84.
+
+---
+
+## 2026-11-27 — Service, Dependency, and Topology Tests
+
+Commands run from the repository root with `.venv` activated.
+
+| Test group | Result |
+|---|---:|
+| `test_service.py` | 15 passed |
+| `test_dependency.py` | 7 passed |
+| `test_topology.py` | 20 passed |
+| Complete backend test suite | **200 passed** |
+
+Topology coverage includes:
+
+- Valid five-service, seven-edge topology.
+- Tuple storage and immutability.
+- Duplicate service IDs and dependency edges.
+- Unknown dependency source and target.
+- Incompatible dependency target kinds.
+- Cycle rejection.
+- Outgoing and incoming dependency queries.
+- Direct and indirect transitive dependents.
+- Unknown service ID rejection.
+- Exact approved E1–E7 edge semantics.
+
+Final validation:
+
+| Command | Result |
+|---|---|
+| `pytest -v` | **200 passed in 0.12s** |
+| `ruff check backend` | All checks passed |
+| `ruff format --check backend` | 16 files already formatted |
+
+The topology-specific test run also passed: 20 tests.

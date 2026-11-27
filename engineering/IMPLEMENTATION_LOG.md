@@ -147,3 +147,53 @@ ceiling is enforced by rejecting a breaching scenario config
 - `domain/identifiers.py`: added `Strict()` to the `IncidentId` and `ServiceId`
   annotated types. `generate_incident_id` and `validate_incident_id` are
   unchanged, and so is `tests/test_identifiers.py`.
+
+---
+
+## 2026-11-27 — Service, Dependency, and ServiceTopology
+
+**Implemented:**
+
+- `domain/service.py`: immutable `Service` model with `ServiceId`, bounded
+  `display_name`, and `ServiceKind`.
+- `domain/dependency.py`: immutable `Dependency` model with source/target
+  service IDs, dependency kind, and criticality. Self-dependencies are rejected.
+- `domain/enums.py`: added `ServiceKind`, `DependencyKind`, and `Criticality`.
+- `domain/topology.py`: immutable `ServiceTopology` containing tuples of
+  services and dependencies.
+
+**Topology validation:**
+
+- Service IDs must be unique.
+- Dependency edges must be unique.
+- Every dependency source and target must exist.
+- Dependency target kind must match its dependency kind:
+  `sync_rpc` → application, `database` → database, `cache` → cache.
+- Cyclic dependency graphs are rejected.
+
+**Traversal methods:**
+
+- `dependencies_of(service_id)` returns outgoing `Dependency` objects.
+- `dependents_of(service_id)` returns incoming `Dependency` objects.
+- `transitive_dependents(service_id)` returns all direct and indirect caller
+  service IDs as a `frozenset`.
+- Unknown service IDs are rejected by traversal methods.
+
+**Architecture alignment:**
+
+- The approved topology contains five services and seven dependency edges
+  (E1–E7).
+- The topology test verifies the exact approved edge semantics and criticality.
+- Request shares and timeouts remain scenario configuration, not fields of
+  the `Dependency` domain model.
+
+**Validation:**
+
+- Service tests: 15 passed.
+- Dependency tests: 7 passed.
+- Topology tests: 20 passed.
+- Complete backend suite: 200 passed.
+- Ruff lint: passed.
+- Ruff format check: passed.
+
+No architecture document changes were required.
