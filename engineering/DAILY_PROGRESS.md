@@ -113,3 +113,115 @@ unit tests, starting with the MappingProxyType serialization test (risk R8).
 ### Next Milestone
 
 Review and commit the Service, Dependency, and ServiceTopology domain implementation.
+
+## Day 1 (continued) — LogEvent Evidence Model
+
+### Completed
+
+- Implemented `LogEvent` with deeply immutable `attributes` (MappingProxyType + serializer).
+- Added `LogLevel` enum.
+- Found and fixed BUG-002 (Decimal accepted as float attribute).
+- 435 tests passing; Ruff lint and format clean.
+
+### Pending
+
+- Developer review, then commit.
+
+## Day 2 (2026-11-28) — Evidence Domain Models Milestone Cleanup
+
+### Completed
+
+- Inspected the uncommitted Evidence milestone against DOMAIN_MODEL.md §5.5, §5.7 and §6.3.
+- Confirmed the shared `Evidence` base now checks the ID type segment
+  (`EVIDENCE_TYPE` ClassVar: `LOG`, `HC`) as well as incident ownership.
+- Confirmed the topology fixture uses the approved `redis-cache` service ID.
+  Renamed `test_transitive_dependents_of_redis` → `test_transitive_dependents_of_redis_cache`.
+- Documented `HealthCheckResult`, topology-aware health-check validation,
+  serialization round trips, MappingProxyType limitations and the
+  `model_copy(update=...)` no-mutation policy in `IMPLEMENTATION_LOG.md`.
+- Corrected the outdated `LogEvent` type-check explanation in `IMPLEMENTATION_LOG.md`.
+- Logged BUG-003 (Open): `HealthCheckResult.response_time_ms` accepts `inf`,
+  strings and bools; `detail` accepts bytes.
+- 437 tests passing; Ruff lint passed; 28 files already formatted.
+- No production code changed.
+
+### Pending
+
+- Developer decision on BUG-003 and on strictness for `Service.display_name` / `Incident.title`.
+- Developer review, then commit of the Evidence milestone.
+
+### Next Milestone
+
+`MetricSnapshot` evidence model (§5.6), then the sealed `EvidenceStore` (§6.3).
+
+## Day 2 (continued) — BUG-003 Fix
+
+### Completed
+
+- Fixed BUG-003: `HealthCheckResult.response_time_ms` is now strict and finite
+  (NaN, ±inf, str, bool rejected; ≥ 0 kept). `detail` is now strict str (bytes rejected).
+- 36 regression tests added. Before the fix: 12 failed. After: all pass.
+- 473 tests passing; Ruff lint passed; 28 files already formatted; `git diff --check` clean.
+
+### Pending
+
+- Decision: reject finite `Decimal` for `response_time_ms` (BUG-002-style check)?
+- Remaining open items from the cleanup entry; developer review, then commit.
+
+## Day 2 (continued) — BUG-003 Refinement
+
+### Completed
+
+- `HealthCheckResult.response_time_ms` now rejects `Decimal` (finite and non-finite).
+  int/float are still accepted and stored as float.
+- 6 regression tests added (3 failed before the fix).
+- 479 tests passing; Ruff lint passed; 28 files already formatted; `git diff --check` clean.
+
+## Day 2 (continued) — Strict Text Validation Policy
+
+### Completed
+
+- `Service.display_name` and `Incident.title` are now strict `str`; bytes and bytearray are rejected. Bounds are unchanged.
+- Verified that `HealthCheckResult.detail`, `LogEvent.message` and `LogEvent.error_type` were already strict; no production change.
+- 36 regression tests added (4 failed before the fix).
+- 515 tests passing; Ruff lint passed; 28 files already formatted; `git diff --check` clean.
+
+### Pending
+
+- Remaining open items: `ValueError` vs `DomainError` in `validate_health_check_topology`; no enforcement test for the no-`model_copy(update=...)` policy; outdated `DOMAIN_MODEL.md` header.
+- Developer review, then commit.
+
+## Day 2 (continued) — Domain Error Consistency
+
+### Completed
+
+- `validate_health_check_topology()` now raises `DomainError` subclasses
+  (`UnknownHealthCheckServiceError`, `InvalidDependencyCheckCallerError`,
+  `UnknownDependencyEdgeError`, base `HealthCheckTopologyError`) instead of `ValueError`.
+  Conditions and messages unchanged.
+- 18 tests added; 4 existing tests updated to expect the specific types.
+- 533 tests passing; Ruff lint passed; 28 files already formatted; `git diff --check` clean.
+
+### Pending
+
+- Remaining open items: no enforcement test for the no-`model_copy(update=...)` policy; outdated `DOMAIN_MODEL.md` header.
+- Developer review, then commit.
+
+## Day 2 (continued) — Evidence Mutation Safety Review
+
+### Completed
+
+- Repository search: no production code uses `model_copy`, `model_construct`,
+  `object.__setattr__` or other validation-bypassing operations.
+  `Incident.transition_to()` uses a validated path.
+- Confirmed frozen behaviour, deep immutability of `LogEvent.attributes`, ID
+  ownership/type validation and JSON/Python round trips for both evidence types.
+- Confirmed MappingProxyType limits (`LogEvent`: no hash/pickle/deepcopy). Not needed by the current architecture.
+- Added `tests/test_evidence_mutation_safety.py` (21 tests): static no-bypass
+  scan of production code, JSON-path identity enforcement, deep immutability.
+- No production code changed. 554 tests passing; Ruff lint passed; 29 files already formatted; `git diff --check` clean.
+
+### Pending
+
+- At the investigator milestone: verify LangGraph state handling with `LogEvent`, or carry evidence IDs/JSON only.
+- Outdated `DOMAIN_MODEL.md` header. Developer review, then commit.

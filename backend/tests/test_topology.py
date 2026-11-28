@@ -7,82 +7,6 @@ from sentinelops.domain.service import Service
 from sentinelops.domain.topology import ServiceTopology
 
 
-@pytest.fixture
-def services():
-    return (
-        Service(
-            id="order-service",
-            display_name="Order Service",
-            kind=ServiceKind.APPLICATION,
-        ),
-        Service(
-            id="payment-service",
-            display_name="Payment Service",
-            kind=ServiceKind.APPLICATION,
-        ),
-        Service(
-            id="inventory-service",
-            display_name="Inventory Service",
-            kind=ServiceKind.APPLICATION,
-        ),
-        Service(id="database", display_name="Database", kind=ServiceKind.DATABASE),
-        Service(id="redis", display_name="Redis", kind=ServiceKind.CACHE),
-    )
-
-
-@pytest.fixture
-def dependencies():
-    return (
-        Dependency(
-            source_id="order-service",
-            target_id="payment-service",
-            kind=DependencyKind.SYNC_RPC,
-            criticality=Criticality.HARD,
-        ),
-        Dependency(
-            source_id="order-service",
-            target_id="inventory-service",
-            kind=DependencyKind.SYNC_RPC,
-            criticality=Criticality.HARD,
-        ),
-        Dependency(
-            source_id="order-service",
-            target_id="database",
-            kind=DependencyKind.DATABASE,
-            criticality=Criticality.HARD,
-        ),
-        Dependency(
-            source_id="payment-service",
-            target_id="database",
-            kind=DependencyKind.DATABASE,
-            criticality=Criticality.HARD,
-        ),
-        Dependency(
-            source_id="inventory-service",
-            target_id="database",
-            kind=DependencyKind.DATABASE,
-            criticality=Criticality.HARD,
-        ),
-        Dependency(
-            source_id="inventory-service",
-            target_id="redis",
-            kind=DependencyKind.CACHE,
-            criticality=Criticality.SOFT,
-        ),
-        Dependency(
-            source_id="order-service",
-            target_id="redis",
-            kind=DependencyKind.CACHE,
-            criticality=Criticality.SOFT,
-        ),
-    )
-
-
-@pytest.fixture
-def topology(services, dependencies):
-    return ServiceTopology(services=services, dependencies=dependencies)
-
-
 def test_valid_topology(topology):
     assert len(topology.services) == 5
     assert len(topology.dependencies) == 7
@@ -149,7 +73,7 @@ def test_incompatible_dependency_target_rejected(
     target_id = {
         ServiceKind.APPLICATION: "order-service",
         ServiceKind.DATABASE: "database",
-        ServiceKind.CACHE: "redis",
+        ServiceKind.CACHE: "redis-cache",
     }[target_kind]
 
     dependency = Dependency(
@@ -191,7 +115,7 @@ def test_dependencies_of_returns_outgoing_edges(topology):
         "payment-service",
         "inventory-service",
         "database",
-        "redis",
+        "redis-cache",
     }
 
 
@@ -212,8 +136,8 @@ def test_transitive_dependents_of_database(topology):
     )
 
 
-def test_transitive_dependents_of_redis(topology):
-    assert topology.transitive_dependents("redis") == frozenset(
+def test_transitive_dependents_of_redis_cache(topology):
+    assert topology.transitive_dependents("redis-cache") == frozenset(
         {"order-service", "inventory-service"}
     )
 
@@ -299,8 +223,8 @@ def test_approved_topology_has_exact_edge_semantics(topology):
         ("order-service", "database", DependencyKind.DATABASE, Criticality.HARD),
         ("payment-service", "database", DependencyKind.DATABASE, Criticality.HARD),
         ("inventory-service", "database", DependencyKind.DATABASE, Criticality.HARD),
-        ("inventory-service", "redis", DependencyKind.CACHE, Criticality.SOFT),
-        ("order-service", "redis", DependencyKind.CACHE, Criticality.SOFT),
+        ("inventory-service", "redis-cache", DependencyKind.CACHE, Criticality.SOFT),
+        ("order-service", "redis-cache", DependencyKind.CACHE, Criticality.SOFT),
     }
 
     assert actual_edges == expected_edges

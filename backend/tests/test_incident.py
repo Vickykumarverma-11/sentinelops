@@ -338,3 +338,47 @@ def test_fields_cannot_be_reassigned(field, value):
 def test_incident_is_hashable_and_equal_by_value():
     assert hash(make_incident()) == hash(make_incident())
     assert make_incident() == make_incident()
+
+
+# ------------------------------------------------- strict text validation
+
+NON_STRING_TITLES = [
+    pytest.param(b"Elevated checkout error rate", id="bytes"),
+    pytest.param(bytearray(b"Elevated checkout error rate"), id="bytearray"),
+    pytest.param(123, id="int"),
+    pytest.param(True, id="bool"),
+    pytest.param(["Elevated checkout error rate"], id="list"),
+    pytest.param({"title": "Elevated checkout error rate"}, id="dict"),
+]
+
+
+@pytest.mark.parametrize("title", NON_STRING_TITLES)
+def test_non_string_title_type_is_rejected(title):
+    with pytest.raises(ValidationError):
+        make_incident(title=title)
+
+
+@pytest.mark.parametrize(
+    "title",
+    [
+        pytest.param("Elevated checkout error rate", id="normal"),
+        pytest.param("Fehlerrate erhöht — café ✓ 数据库", id="unicode"),
+        pytest.param("  leading and trailing  ", id="surrounding-whitespace"),
+        pytest.param("   ", id="whitespace-only"),
+    ],
+)
+def test_valid_title_is_stored_verbatim(title):
+    assert make_incident(title=title).title == title
+
+
+@pytest.mark.parametrize("token", ["123", "true", '["x"]', "null"])
+def test_title_json_non_string_is_rejected(token):
+    payload = (
+        make_incident()
+        .model_dump_json()
+        .replace('"title":"Elevated checkout error rate"', f'"title":{token}')
+    )
+    assert f'"title":{token}' in payload
+
+    with pytest.raises(ValidationError):
+        Incident.model_validate_json(payload)

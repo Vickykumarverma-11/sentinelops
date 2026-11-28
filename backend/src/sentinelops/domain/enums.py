@@ -31,3 +31,24 @@ class DependencyKind(StrEnum):
 class Criticality(StrEnum):
     HARD = "hard"
     SOFT = "soft"
+
+
+class HealthCheckType(StrEnum):
+    LIVENESS = "liveness"
+    READINESS = "readiness"
+    DEPENDENCY = "dependency"
+
+
+class HealthStatus(StrEnum):
+    HEALTHY = "healthy"
+    DEGRADED = "degraded"
+    UNHEALTHY = "unhealthy"
+    UNKNOWN = "unknown"
+
+
+class LogLevel(StrEnum):
+    DEBUG = "debug"
+    INFO = "info"
+    WARNING = "warning"
+    ERROR = "error"
+    CRITICAL = "critical"

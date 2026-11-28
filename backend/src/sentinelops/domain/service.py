@@ -1,7 +1,12 @@
-from pydantic import BaseModel, ConfigDict, Field
+from typing import Annotated
+
+from pydantic import BaseModel, ConfigDict, Strict, StringConstraints
 
 from sentinelops.domain.enums import ServiceKind
 from sentinelops.domain.identifiers import ServiceId
+
+DISPLAY_NAME_MIN_LENGTH = 1
+DISPLAY_NAME_MAX_LENGTH = 80
 
 
 class Service(BaseModel):
@@ -11,5 +16,10 @@ class Service(BaseModel):
     )
 
     id: ServiceId
-    display_name: str = Field(min_length=1, max_length=80)
+    # Strict(): lax mode would decode bytes/bytearray to str (cf. BUG-001).
+    display_name: Annotated[
+        str,
+        Strict(),
+        StringConstraints(min_length=DISPLAY_NAME_MIN_LENGTH, max_length=DISPLAY_NAME_MAX_LENGTH),
+    ]
     kind: ServiceKind

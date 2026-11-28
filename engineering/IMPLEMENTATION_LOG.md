@@ -197,3 +197,438 @@ ceiling is enforced by rejecting a breaching scenario config
 - Ruff format check: passed.
 
 No architecture document changes were required.
+
+---
+
+## 2026-11-27 — LogEvent evidence model (DOMAIN_MODEL.md §5.5, §6.3)
+
+**Starting state:** 276 tests passing. Uncommitted, developer-authored work
+already present: `Evidence` base, `HealthCheckResult`, `EvidenceId`,
+`evidence/validation.py`, `conftest.py` fixtures. That work was not modified in
+this step.
+
+**Changes:**
+
+- `domain/enums.py`: added `LogLevel` (`debug`, `info`, `warning`, `error`, `critical`).
+- `domain/log_event.py` (new): `LogEvent(Evidence)`.
+  - Inherits the common fields, frozen / `extra="forbid"`, the incident-prefix
+    check and UTC validation from `Evidence`.
+  - Requires the §5.5 `LOG` type segment in its ID by declaring
+    `EVIDENCE_TYPE: ClassVar[str] = "LOG"`. *(Corrected 2026-11-28: this entry
+    originally described a `LogEvent`-specific validator, needed because
+    `Evidence` checked only the incident prefix. That is outdated. The type
+    check now lives in `Evidence.validate_evidence_identity`, driven by each
+    subclass's `EVIDENCE_TYPE`. See the 2026-11-28 entry below.)*
+  - `message`: strict str, 1–2000 chars, stored verbatim (no stripping or normalisation).
+  - `error_type`: strict str, ≤ 100 chars, `^[A-Za-z][A-Za-z0-9_.]*$`, default None.
+  - `trace_id`: strict str, `^[0-9A-Fa-f]{1,32}$`, default None.
+  - `attributes`:
+    - Mapping with ≤ 20 keys. Keys are strict str, ≤ 64 chars. Values are
+      strict bool | int | float (finite) | str (≤ 256 chars).
+    - Copied into a private dict and wrapped in `MappingProxyType`.
+    - `PlainSerializer` emits a plain dict.
+    - Defaults to an empty read-only mapping.
+- `tests/test_log_event.py` (new): 159 tests.
+
+**Serialization spike (risk R8):** a `MappingProxyType` field without a custom
+serializer makes `model_dump_json()` raise `PydanticSerializationError`, and
+`model_dump()` emits a serializer warning. A `PlainSerializer` fixes both.
+Verified: JSON and Python round trips and JSON schema generation work. Remaining
+limitations of MappingProxyType-backed models: not hashable, not picklable, no
+`copy.deepcopy` / `model_copy(deep=True)`.
+
+**Defect found during development:** Pydantic strict `float` accepts `Decimal`
+(BUG-002). Fixed with an explicit float type check on the float branch of the union.
+
+---
+
+## 2026-11-28 — Evidence Domain Models milestone cleanup
+
+**Starting state (inspected, uncommitted):** 437 tests passing; Ruff lint
+passed; 28 files already formatted. The 2 tests added since the 435 run are
+`test_health_check_rejects_log_evidence_id` and
+`test_log_event_rejects_health_check_evidence_id` in `tests/test_evidence.py`.
+The `conftest.py` topology fixture now uses the approved service ID
+`redis-cache` (DOMAIN_MODEL.md §3.1), not `redis`.
+
+**Changes in this step:**
+
+- `tests/test_topology.py`: renamed `test_transitive_dependents_of_redis` →
+  `test_transitive_dependents_of_redis_cache` to match the service ID it tests.
+  Name only; the body is unchanged.
+- Engineering journal updated. Corrected the outdated `LogEvent` type-check
+  description in the 2026-11-27 LogEvent entry.
+- No production code changed.
+
+### Shared `Evidence` base model (`domain/evidence.py`)
+
+- Holds the four common fields from DOMAIN_MODEL.md §4/§5: `id: EvidenceId`,
+  `incident_id: IncidentId`, `service_id: ServiceId`, `timestamp: UtcDatetime`.
+- `frozen=True`, `extra="forbid"`. Subclasses inherit both.
+- One `@model_validator(mode="after")`, `validate_evidence_identity`, holds the
+  identity rules once instead of once per evidence type.
+
+### Evidence ID: incident ownership and type validation
+
+Three layers, in order:
+
+1. **Format** (`EvidenceId`, `domain/identifiers.py`): strict `str` matching
+   `^INC-[0-9A-F]{6}-(?:LOG|MET|HC)-[0-9]{4}$`. Bytes and other non-strings are
+   rejected; JSON strings are accepted.
+2. **Incident ownership** (`Evidence`): `id` must start with
+   `f"{incident_id}-"`, so evidence can't claim to belong to a different incident.
+3. **Evidence type** (`Evidence`, via the `EVIDENCE_TYPE` ClassVar): when a
+   subclass sets `EVIDENCE_TYPE`, `id` must start with
+   `f"{incident_id}-{EVIDENCE_TYPE}-"`. `LogEvent` sets `"LOG"` and
+   `HealthCheckResult` sets `"HC"`. `MetricSnapshot` (not yet built) will set `"MET"`.
+   - The base `Evidence` has `EVIDENCE_TYPE = None` and skips this check.
+     Constructing bare `Evidence` with any of LOG/MET/HC is therefore accepted.
+     Observed: `Evidence(id="INC-ABCDEF-MET-0001", ...)` succeeds.
+   - A `ClassVar` is not a model field: it doesn't appear in `model_fields`,
+     dumps or the JSON schema, so it can't be supplied or overridden by input.
+
+### `HealthCheckResult` (`domain/health_check.py`, §5.7)
+
+- Fields: `check_type: HealthCheckType`, `status: HealthStatus`,
+  `target_service_id: ServiceId | None`, `response_time_ms: float | None` (≥ 0),
+  `detail: str | None` (≤ 500 chars, UNTRUSTED).
+- Model rules: `target_service_id` is required iff `check_type == dependency`;
+  status `unknown` requires `response_time_ms=None`.
+- Observed: IDs with `LOG` or `MET` type segments are rejected.
+- Enums `HealthCheckType` (3 members) and `HealthStatus` (4 members) in `domain/enums.py`.
+
+### Topology-aware health-check validation (`evidence/validation.py`)
+
+`validate_health_check_topology(result, topology)` holds the cross-object rules
+(§5 conventions: cross-object rules live outside the models):
+
+- `service_id` must be a service in the topology.
+- Liveness/readiness checks are then valid for any service kind.
+- Dependency checks: the caller must be an `application` service, and
+  `service_id → target_service_id` must be an existing edge in
+  `topology.dependencies_of(service_id)`. The reverse direction is rejected.
+- Raises plain `ValueError` (see open issues).
+
+### `LogEvent` and deeply immutable attributes
+
+Covered in the 2026-11-27 entry. Summary of the immutability mechanism (§6.3):
+validated `attributes` are copied with `dict(value)` and stored only as a
+`MappingProxyType`. Values are limited to immutable scalars (bool, int, finite
+float, str), so nothing reachable from the event can be mutated. Changing the
+caller's input dict, or the dict behind an input proxy, after construction does
+not affect the event.
+
+### Serialization round trips (observed 2026-11-28)
+
+- `LogEvent.model_validate_json(e.model_dump_json()) == e` → `True`.
+- `LogEvent.model_validate(e.model_dump()) == e` → `True`.
+- `HealthCheckResult` JSON round trip → `True`.
+- `model_dump()` emits `attributes` as a fresh plain `dict`; the restored model
+  holds a `MappingProxyType` again. Covered by tests in `test_log_event.py`.
+
+### `MappingProxyType` limitations (observed 2026-11-28, pydantic 2.14.4)
+
+| Operation on a `LogEvent` | Result |
+|---|---|
+| `hash(event)` | `TypeError: unhashable type: 'dict'` |
+| `pickle.dumps(event)` | `TypeError: cannot pickle 'mappingproxy' object` |
+| `copy.deepcopy(event)` | `TypeError: cannot pickle 'mappingproxy' object` |
+| `event.model_copy(deep=True)` | `TypeError: cannot pickle 'mappingproxy' object` |
+| `copy.copy(event)` | works; `attributes` stays a `mappingproxy` |
+
+So a `LogEvent` can't be a set member or dict key, unlike `Incident`. The
+sealed evidence store should key evidence by `id`, not by instance. Pickling
+matters only if evidence crosses process boundaries (e.g. multiprocessing).
+The canonical JSON serialization (§6.5) is the intended transport.
+
+### `model_copy(update=...)` bypasses validation — no-mutation policy
+
+Pydantic's `model_copy(update=...)` writes values directly without running
+field or model validators. Observed 2026-11-28:
+
+- `log_event.model_copy(update={"id": "INC-123456-HC-0001", "attributes": {"x": [1]}})`
+  succeeded. The result has a foreign-incident HC ID on a `LogEvent`, and
+  `attributes` is a plain mutable `dict` holding a list.
+- `health_check.model_copy(update={"target_service_id": "database", "response_time_ms": -5})`
+  succeeded on a liveness check.
+
+`frozen=True` does not prevent this, because `model_copy` creates a new instance.
+
+**Policy:** evidence is never modified after construction. Project code must
+not call `model_copy(update=...)` on domain models. A changed value means
+constructing a new instance through the constructor or `model_validate`, as
+`Incident.transition_to()` already does. This is a convention and is not yet
+enforced by a test (see open issues).
+
+### Open issues (not fixed in this step; no production changes)
+
+- BUG-003 (Open): `HealthCheckResult.response_time_ms` and `detail` are not
+  strict; `inf` is accepted.
+- `Service.display_name` and `Incident.title` accept `bytes` (lax `str`). Not
+  yet logged as a bug; needs a decision on whether all domain `str` fields are strict.
+- `validate_health_check_topology` raises `ValueError`, not a `DomainError`
+  subclass, despite the convention in `domain/errors.py`.
+- The no-`model_copy(update=...)` policy has no static enforcement test yet
+  (a candidate is an AST scan like T1/T5).
+- `DOMAIN_MODEL.md` header still says "Nothing here is implemented yet". Not
+  edited, since the approved architecture document is out of scope here.
+
+---
+
+## 2026-11-28 — BUG-003 fix: HealthCheckResult strict, finite fields
+
+Developer-authorized, BUG-003 only. Starting state: 437 passed.
+
+**Changes:**
+
+- `domain/health_check.py`:
+  - `response_time_ms` → `Annotated[float, Strict(), Field(ge=0, allow_inf_nan=False)] | None`,
+    default `None`. Rejects NaN, ±inf, str, bool and bytes. Accepts int and
+    float, stored as `float`.
+  - `detail` → `Annotated[str, Strict(), StringConstraints(max_length=500)] | None`,
+    default `None`. Rejects bytes, bytearray, numbers, bools, lists and dicts.
+    Valid strings are stored verbatim.
+  - Imports: `Annotated`, `Strict`, `StringConstraints`. Model validator logic unchanged.
+- `tests/test_health_check.py`: 36 regression tests added (22 → 58). The tests
+  were written first and run against the unfixed code: 12 failed, 46 passed
+  (see BUG-003).
+
+**Serialization:** a JSON round trip of a dependency check with
+`response_time_ms=250.75` and `detail` gives an equal model. `0.0` serializes
+as `0.0`. JSON `NaN`, `Infinity`, `-Infinity`, `"12.5"`, `"inf"` and `true` for
+`response_time_ms`, and `123` / `true` / `["x"]` for `detail`, are all
+rejected. Since non-finite values can no longer be constructed,
+`model_dump_json()` can't emit them as `null`.
+
+**Not changed:** `Service.display_name`, `Incident.title`, topology error
+handling, `DOMAIN_MODEL.md`, `model_copy` behaviour.
+
+**Remaining open (from the cleanup entry):** `display_name`/`title` bytes
+coercion; `ValueError` vs `DomainError` in `validate_health_check_topology`; no
+enforcement test for the no-`model_copy(update=...)` policy; outdated
+`DOMAIN_MODEL.md` header. New: a finite `Decimal` is still accepted for
+`response_time_ms` (BUG-003, "Not covered").
+
+---
+
+## 2026-11-28 — BUG-003 refinement: reject Decimal for `response_time_ms`
+
+Developer-authorized. Starting state: 473 passed.
+
+- `domain/health_check.py`:
+  - New `_require_int_or_float` BeforeValidator. It rejects anything that isn't
+    `int` or `float`, so `Decimal` (finite and non-finite), `bool`, str and
+    bytes are all rejected before Pydantic converts them.
+  - New `ResponseTimeMs` alias: `Annotated[float, Strict(), Field(ge=0, allow_inf_nan=False), BeforeValidator(...)]`.
+  - `response_time_ms: ResponseTimeMs | None = None`. Ints are still stored as
+    `float`; `None` is still accepted.
+  - Adapted from BUG-002's `log_event._require_float` rather than reused: that
+    helper rejects ints, which `LogEvent` handles in a separate union branch,
+    but this field must accept them. `log_event.py` is unchanged.
+- `tests/test_health_check.py`: `test_decimal_response_time_is_rejected`, 6
+  cases (58 → 64). Before the fix: 3 failed (finite Decimals), 61 passed.
+
+The BUG-003 "Not covered" item is resolved.
+
+---
+
+## 2026-11-28 — Strict text validation policy
+
+Developer-authorized. Starting state: 479 passed, Ruff lint passed, 28 files already formatted.
+
+**Policy:** every domain `str` field is strict, so Python input must be a real
+`str`. Pydantic's lax mode decodes `bytes`/`bytearray` to `str` (the BUG-001
+pattern). JSON strings are still accepted, because strict mode allows them.
+
+**Inspection (probe before changes; inputs bytes, bytearray, int, bool, list, dict):**
+
+| Field | Non-string inputs accepted | Action |
+|---|---|---|
+| `Service.display_name` | bytes, bytearray | fixed |
+| `Incident.title` | bytes, bytearray | fixed |
+| `HealthCheckResult.detail` | none (strict since BUG-003) | unchanged |
+| `LogEvent.message` | none (strict since creation) | unchanged |
+| `LogEvent.error_type` | none (strict since creation) | unchanged |
+
+**Changes:**
+
+- `domain/service.py`: `display_name` → `Annotated[str, Strict(), StringConstraints(min_length=DISPLAY_NAME_MIN_LENGTH, max_length=DISPLAY_NAME_MAX_LENGTH)]`.
+  The new module constants `DISPLAY_NAME_MIN_LENGTH = 1` and
+  `DISPLAY_NAME_MAX_LENGTH = 80` match the `TITLE_*` style in `incident.py`.
+  The `Field` import was replaced by `Strict`, `StringConstraints` and
+  `typing.Annotated`. Bounds are unchanged (1–80); the field is still required.
+- `domain/incident.py`: `title` → `Annotated[str, Strict(), StringConstraints(min_length=TITLE_MIN_LENGTH, max_length=TITLE_MAX_LENGTH)]`.
+  Same import change. Bounds are unchanged (1–200); the field is still
+  required; whitespace-only titles are still accepted, per the earlier decision.
+- These follow the existing `LogEvent.message` pattern. No stripping or
+  normalisation: values are stored verbatim.
+
+**Tests (written first; before the fix: 4 failed, 290 passed in the three files):**
+
+- `tests/test_service.py` (+15): 6 non-string types rejected; normal, unicode,
+  surrounding-whitespace and single-space names stored verbatim; JSON string
+  accepted; JSON `123`/`true`/list/`null` rejected.
+- `tests/test_incident.py` (+14): 6 non-string types rejected; normal, unicode,
+  surrounding-whitespace and whitespace-only titles stored verbatim; JSON
+  `123`/`true`/list/`null` rejected.
+- `tests/test_log_event.py` (+7): gap coverage only. `message`: bytearray, bool,
+  dict. `error_type`: bytearray, bool, list, dict. These passed before any
+  change, which confirms both fields were already strict.
+- `HealthCheckResult.detail`: no tests added. `test_non_string_detail_is_rejected`
+  (BUG-003) already covers bytes, bytearray, int, float, bool, list and dict.
+
+**Not changed:** `HealthCheckResult`, `LogEvent` production code, topology
+error handling, `model_copy`, `DOMAIN_MODEL.md`, ADRs.
+
+---
+
+## 2026-11-28 — Domain error consistency: health-check topology validation
+
+Developer-authorized. Starting state: 515 passed, Ruff lint passed, 28 files already formatted.
+
+**Convention (from `domain/errors.py`):** a `ValueError` inside a Pydantic
+validator is correct, because Pydantic surfaces it as a `ValidationError`. Rule
+violations raised by domain logic outside model construction derive from
+`DomainError`. `validate_health_check_topology()` is in the second group but
+raised plain `ValueError` in three places. The only existing subclass,
+`InvalidIncidentTransitionError`, doesn't fit.
+
+**Changes:**
+
+- `domain/errors.py` (additive): `HealthCheckTopologyError(DomainError)`
+  carries `service_id` and `target_service_id`, like
+  `InvalidIncidentTransitionError` carries `current` / `requested`. One subclass per failure:
+
+  | Failure | Exception | Message (unchanged) |
+  |---|---|---|
+  | Caller not in topology | `UnknownHealthCheckServiceError` | `Health-check service does not exist in topology: {service_id}` |
+  | Dependency check by non-application caller | `InvalidDependencyCheckCallerError` | `Only application services can perform dependency checks` |
+  | Target not an edge of the caller | `UnknownDependencyEdgeError` | `Dependency edge does not exist: {service_id} -> {target}` |
+
+  None of them subclasses `ValueError`, consistent with `InvalidIncidentTransitionError`.
+- `evidence/validation.py`: the three `raise ValueError(...)` replaced with the
+  classes above. Conditions, check order and messages are unchanged. Docstring
+  lists the raised types.
+- `tests/test_health_check_validation.py`: the 4 existing rejection tests now
+  expect the specific type instead of `ValueError` (same `match=` strings).
+  18 tests added (11 → 29):
+  - Exact type, `HealthCheckTopologyError` / `DomainError` membership, not
+    `ValueError`, exact message and attributes for each of the three failures.
+  - Unknown caller is reported before dependency rules.
+  - A target outside the topology raises `UnknownDependencyEdgeError`.
+  - Hierarchy test for all three classes.
+  - Liveness and readiness are valid for all five topology services.
+  - First run: collection `ImportError` (classes didn't exist yet).
+
+**Behaviour change for callers:** code catching `ValueError` from this function
+would no longer catch these errors. The only callers were the tests above.
+
+**Not changed:** `domain/topology.py` (its own `ValueError`s, including
+`_validate_service_id`, which this function can't reach because unknown callers
+are rejected first), other models, `model_copy`, `DOMAIN_MODEL.md`, ADRs.
+
+---
+
+## 2026-11-28 — Evidence mutation safety review
+
+Review task. Starting state: 533 passed, Ruff lint passed, 28 files already
+formatted. **No production code changed:** the review found no
+application-level defect.
+
+### Repository search
+
+Searched the whole repository (excluding `.venv`, `.git`) for `model_copy`,
+`model_construct`, `.construct(`, `copy.copy`, `deepcopy`, `pickle`,
+`object.__setattr__`, `__setattr__`, `__dict__`, `setattr(`, `delattr`,
+`validate_assignment`, `revalidate`, `model_fields_set`,
+`__pydantic_fields_set__`, `model_post_init`, `.update(`.
+
+| Location | Findings |
+|---|---|
+| `backend/src` (production) | **None of the unsafe operations.** Only hit: the comment at `domain/incident.py:86` explaining why `transition_to()` rebuilds through `model_validate`. Other hits are `MappingProxyType(...)` construction (`incident.py:26`, `log_event.py:67,104`), which is the immutability mechanism itself. |
+| `backend/tests` | `setattr(...)` in 3 files, each inside `pytest.raises(ValidationError)` (asserting mutation is rejected); `data.update(overrides)` in test helpers on plain dicts; `MappingProxyType(...)` as test input. No unsafe operation on models. |
+| `docs/`, `engineering/` | Only prose describing the policy and limitations. |
+| `simulation/`, `evaluation/` | `.gitkeep` only. |
+
+The only production code that produces a modified model is
+`Incident.transition_to()`, which uses the validated path
+`model_validate({**self.model_dump(), "status": new_status})`. No evidence
+model has a "modify" method.
+
+### Confirmed behaviour (probe, pydantic 2.14.4)
+
+| Operation | `LogEvent` | `HealthCheckResult` | Safe? |
+|---|---|---|---|
+| field assignment (`setattr`) | `ValidationError` | `ValidationError` | yes (frozen) |
+| JSON round trip | equal | equal | yes |
+| Python (`model_dump` → `model_validate`) round trip | equal | equal | yes |
+| JSON with foreign `incident_id` / wrong type segment | rejected | rejected | yes |
+| `model_dump()["attributes"]` | fresh plain `dict` per call | n/a | yes (mutating the dump can't reach the event) |
+| `copy.copy` / `model_copy()` (no update) | equal; shares the same read-only proxy | equal | yes in practice: shared state is immutable |
+| `hash` | `TypeError: unhashable type: 'dict'` | works | limitation |
+| `pickle` round trip | `TypeError: cannot pickle 'mappingproxy' object` | works | limitation |
+| `copy.deepcopy`, `model_copy(deep=True)` | `TypeError: cannot pickle 'mappingproxy' object` | works | limitation |
+| `model_copy(update=...)` | no validation (see the 2026-11-28 cleanup entry) | no validation | **unsafe** |
+| `model_construct(id="garbage", attributes={"x": [1]})` | accepted; `attributes` is a mutable `dict` | (same mechanism) | **unsafe** |
+| `object.__setattr__(hc, "status", ...)` | (same mechanism) | changes the value | **unsafe** |
+
+Pydantic does not make every low-level operation safe. Frozen models block
+ordinary assignment only. The project's guarantee is that its own code never
+uses the unsafe paths, now enforced by test.
+
+### Does the current architecture need the unsupported operations?
+
+Checked against DOMAIN_MODEL.md:
+
+- **Hashing:** no. The sealed store (§6.3) will key evidence by `id`. §6.4
+  discourages set iteration in the generator anyway.
+- **Pickling:** no. Fingerprints use canonical JSON (§6.5). T6 compares
+  canonical serializations produced in subprocesses, and T10 loads the store
+  from a serialized fixture, so neither needs pickle.
+- **deepcopy / `model_copy(deep=True)`:** no. Evidence is immutable, so a deep
+  copy is never needed; sharing is safe.
+- **Future risk (not verified):** the LangGraph investigator (later milestone)
+  may copy or serialize graph state when checkpointing. A `LogEvent` placed
+  directly in graph state could fail there. Recommendation: carry evidence IDs
+  or JSON-safe dumps in agent state, and verify when the investigator is
+  built. Multiprocessing in a future benchmark runner would hit the same
+  pickle limitation, so JSON is the transport there too.
+- **Asymmetry:** `HealthCheckResult` is hashable and picklable, while
+  `LogEvent` isn't. Code must not rely on hashing evidence in general.
+
+### Policy (unchanged; now partly enforced)
+
+Evidence observations are immutable. A new observation creates a new evidence
+record. Code that needs a changed model must use a validated construction path
+(constructor or `model_validate`). `model_copy` is not overridden.
+
+### Tests added: `tests/test_evidence_mutation_safety.py` (new, 21 tests)
+
+1. **Static policy scan (9):** AST scan of every module under
+   `src/sentinelops` fails on any `.model_copy`, `.model_construct`,
+   `object.__setattr__`, `object.__delattr__` or `.__dict__`. It also catches a
+   bare attribute reference, not just calls. 7 self-tests confirm each form is
+   detected, and 1 confirms comments, strings, `model_validate` and plain
+   `setattr` are not flagged. This closes the "no enforcement test" open item
+   for production code.
+2. **JSON load path enforces identity (6):** for both evidence types, JSON with
+   a foreign `incident_id`, an ID from another incident, or a `MET` type
+   segment is rejected with the expected message. This is the path stored
+   fixtures will use (T10).
+3. **Deep immutability (6):** for both types, every field value of a
+   constructed, JSON-restored and Python-restored instance is an immutable
+   scalar or a `MappingProxyType` of immutable scalars. Checked once by hand:
+   `model_construct` instances with a plain dict and with a list inside the
+   proxy are both detected.
+
+No test asserts Pydantic's own `model_copy(update=...)` behaviour.
+
+### Unresolved limitations
+
+- `LogEvent` can't be hashed, pickled or deep-copied (MappingProxyType). It
+  isn't needed by the current design; risk noted for LangGraph state and multiprocessing.
+- Low-level bypasses (`model_construct`, `object.__setattr__`,
+  `model_copy(update=...)`) remain possible for any caller. The scan covers
+  only `src/sentinelops`, not tests or future out-of-package scripts.
+- The scan forbids `model_copy` entirely, including the harmless no-update
+  form. If a genuine need arises, the scan would need an explicit, reviewed exception.

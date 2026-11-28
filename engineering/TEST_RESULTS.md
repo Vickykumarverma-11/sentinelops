@@ -92,3 +92,229 @@ Final validation:
 | `ruff format --check backend` | 16 files already formatted |
 
 The topology-specific test run also passed: 20 tests.
+
+---
+
+## 2026-11-27 — LogEvent evidence model
+
+Commands run from the repository root. Environment unchanged (Python 3.13.18,
+pytest 9.2.0, ruff 0.17.6, pydantic 2.14.4).
+
+**Baseline before changes** (from `backend/`): `pytest -q` 276 passed; ruff check passed; 26 files already formatted.
+
+**First run** of `pytest -v backend/tests/test_log_event.py`: 1 failed, 158
+passed. The failure was `[decimal]`, i.e. BUG-002.
+
+**Final run:**
+
+| Command | Result |
+|---|---|
+| `ruff format backend` | 1 file reformatted, 27 files left unchanged |
+| `pytest -v backend/tests/test_log_event.py` | **159 passed in 0.07s** |
+| `pytest -v backend/tests` | **435 passed in 0.16s** |
+| `ruff check backend` | All checks passed! |
+| `ruff format --check backend` | 28 files already formatted |
+| `git diff --check` | no output (exit 0). Covers tracked files only; the new untracked files were checked separately for trailing whitespace (0 matches). |
+
+Per file: dependency 7, evidence 9, evidence_identifier 25, health_check 22,
+health_check_validation 11, health_enums 9, identifier_types 60, identifiers 14,
+incident 84, **log_event 159**, service 15, topology 20.
+
+---
+
+## 2026-11-28 — Evidence Domain Models milestone cleanup
+
+Commands run from `backend/`. Environment: Python 3.13.18 (`.venv`), pytest
+9.2.0, ruff 0.17.6, pydantic 2.14.4. The 2026-11-27 results above (435 passed)
+are historical and unchanged.
+
+**Baseline before changes (inspection):**
+
+| Command | Result |
+|---|---|
+| `../.venv/bin/python -m pytest -q` | 437 passed in 0.12s |
+| `../.venv/bin/ruff check .` | All checks passed! |
+| `../.venv/bin/ruff format --check .` | 28 files already formatted |
+
+437 = 435 + 2 tests added to `test_evidence.py` since the previous run
+(`test_health_check_rejects_log_evidence_id`,
+`test_log_event_rejects_health_check_evidence_id`).
+
+**Change:** test rename only (`test_transitive_dependents_of_redis` →
+`test_transitive_dependents_of_redis_cache`). The test count is unchanged.
+
+**Final run (latest verified result):**
+
+| Command | Result |
+|---|---|
+| `../.venv/bin/python -m pytest -q` | **437 passed in 0.13s** |
+| `../.venv/bin/python -m pytest -q tests/test_topology.py` | 20 passed in 0.01s (includes `test_transitive_dependents_of_redis_cache` PASSED) |
+| `../.venv/bin/ruff check .` | All checks passed! |
+| `../.venv/bin/ruff format --check .` | **28 files already formatted** |
+| `git diff --check` (repo root) | no output, exit 0. Tracked files only; edited journal files also scanned for trailing whitespace: 0 matches. |
+
+Per file: dependency 7, evidence 11, evidence_identifier 25, health_check 22,
+health_check_validation 11, health_enums 9, identifier_types 60, identifiers 14,
+incident 84, log_event 159, service 15, topology 20.
+
+**Manual probes (not part of the suite), pydantic 2.14.4:**
+
+| Probe | Observed |
+|---|---|
+| `HealthCheckResult` with `LOG` / `MET` ID | rejected (`ValidationError`) |
+| bare `Evidence` with `MET` ID | accepted (`EVIDENCE_TYPE = None`) |
+| `LogEvent` JSON / Python round trip `==` original | `True` / `True` |
+| `HealthCheckResult` JSON round trip `==` original | `True` |
+| `hash` / `pickle.dumps` / `copy.deepcopy` / `model_copy(deep=True)` on `LogEvent` | all `TypeError` |
+| `model_copy(update=...)` with invalid values | succeeds, no validation (see IMPLEMENTATION_LOG) |
+| `HealthCheckResult.response_time_ms` = `"12.5"` / `True` / `inf` | accepted as `12.5` / `1.0` / `inf` (BUG-003, Open) |
+
+---
+
+## 2026-11-28 — BUG-003 fix (HealthCheckResult)
+
+Commands run from `backend/`. Environment unchanged (Python 3.13.18, pytest
+9.2.0, ruff 0.17.6, pydantic 2.14.4). Previous results above are unchanged.
+
+**Baseline:** 437 passed (previous section).
+
+**Regression tests against the unfixed code** (`pytest -q tests/test_health_check.py`):
+**12 failed, 46 passed in 0.06s**. Failed cases: `test_non_finite_response_time_is_rejected[inf]`,
+`test_non_numeric_response_time_is_rejected[numeric-string|inf-string|true|false|bytes]`,
+`test_non_string_detail_is_rejected[bytes|bytearray]`,
+`test_json_rejects_invalid_response_time[Infinity|"12.5"|"inf"|true]`.
+
+**After the fix, first full run:**
+
+| Command | Result |
+|---|---|
+| `pytest -q tests/test_health_check.py` | 58 passed in 0.02s |
+| `pytest -q` | 473 passed in 0.13s |
+| `ruff check .` | All checks passed! |
+| `ruff format --check .` | **1 file would be reformatted** (`tests/test_health_check.py`, layout of two `.replace()` chains), 27 files already formatted |
+
+Fixed by `ruff format tests/test_health_check.py` (1 file reformatted, layout only).
+
+**Final run (latest verified result):**
+
+| Command | Result |
+|---|---|
+| `../.venv/bin/python -m pytest -q` | **473 passed in 0.14s** |
+| `../.venv/bin/python -m pytest -q tests/test_health_check.py` | 58 passed in 0.02s |
+| `../.venv/bin/ruff check .` | All checks passed! |
+| `../.venv/bin/ruff format --check .` | **28 files already formatted** |
+| `git diff --check` (repo root) | no output, exit 0 |
+
+Per file: dependency 7, evidence 11, evidence_identifier 25, **health_check 58**,
+health_check_validation 11, health_enums 9, identifier_types 60, identifiers 14,
+incident 84, log_event 159, service 15, topology 20. Total 473 (437 + 36).
+
+**Manual probe after the fix:** `response_time_ms=Decimal("1.5")` → accepted as
+`1.5`; `Decimal("Infinity")` → rejected. Not covered by BUG-003 (see BUG_TRACKER).
+
+---
+
+## 2026-11-28 — BUG-003 refinement (reject Decimal)
+
+Commands run from `backend/`. Environment unchanged. Previous results above are unchanged.
+
+**New tests against the code before the refinement** (`pytest -q tests/test_health_check.py`):
+**3 failed, 61 passed in 0.05s**. Failed: `test_decimal_response_time_is_rejected[finite|zero|integral]`.
+
+**Final run (latest verified result):**
+
+| Command | Result |
+|---|---|
+| `../.venv/bin/python -m pytest -q tests/test_health_check.py` | 64 passed in 0.03s |
+| `../.venv/bin/python -m pytest -q` | **479 passed in 0.15s** |
+| `../.venv/bin/ruff check .` | All checks passed! |
+| `../.venv/bin/ruff format --check .` | **28 files already formatted** |
+| `git diff --check` (repo root) | no output, exit 0 |
+
+Total 479 = 473 + 6. Per file: health_check 64; all other files unchanged.
+
+Manual spot-checks: `response_time_ms=None` → `None`; `-1` → `ValidationError`;
+JSON round trip of `12` → `12.0`.
+
+---
+
+## 2026-11-28 — Strict text validation policy
+
+Commands run from `backend/`. Environment unchanged (Python 3.13.18, pytest
+9.2.0, ruff 0.17.6, pydantic 2.14.4). Previous results above are unchanged.
+
+**Baseline:** `pytest -q` 479 passed in 0.14s; `ruff check .` All checks passed!; `ruff format --check .` 28 files already formatted.
+
+**New tests against the unfixed code** (`pytest -q tests/test_service.py tests/test_incident.py tests/test_log_event.py`):
+**4 failed, 290 passed in 0.14s**. Failed: `test_non_string_display_name_is_rejected[bytes|bytearray]`,
+`test_non_string_title_type_is_rejected[bytes|bytearray]`.
+
+**After the fix, first run:** `pytest -q` 515 passed in 0.14s; `ruff check .`
+passed; `ruff format --check .` **1 file would be reformatted** (`tests/test_incident.py`,
+one `.replace()` chain). Fixed with `ruff format tests/test_incident.py` (1 file reformatted, layout only).
+
+**Final run (latest verified result):**
+
+| Command | Result |
+|---|---|
+| `../.venv/bin/python -m pytest -q` | **515 passed in 0.15s** |
+| `../.venv/bin/ruff check .` | All checks passed! |
+| `../.venv/bin/ruff format --check .` | **28 files already formatted** |
+| `git diff --check` | no output, exit 0. Tracked files only; untracked `tests/test_log_event.py` scanned separately for trailing whitespace: 0 matches. |
+
+Total 515 = 479 + 36. Per file: dependency 7, evidence 11, evidence_identifier 25,
+health_check 64, health_check_validation 11, health_enums 9, identifier_types 60,
+identifiers 14, **incident 98** (+14), **log_event 166** (+7), **service 30** (+15), topology 20.
+
+---
+
+## 2026-11-28 — Domain error consistency (health-check topology validation)
+
+Commands run from `backend/`. Environment unchanged. Previous results above are unchanged.
+
+**Baseline:** `pytest -q` 515 passed in 0.14s; `ruff check .` All checks passed!; `ruff format --check .` 28 files already formatted.
+
+**Tests written first** (`pytest -q tests/test_health_check_validation.py`): collection error,
+`ImportError: cannot import name 'HealthCheckTopologyError' from 'sentinelops.domain.errors'`.
+
+**After the fix:** `ruff format` on the three changed files: 1 file reformatted
+(`domain/errors.py`, one signature joined onto a line), 2 unchanged.
+
+**Final run (latest verified result):**
+
+| Command | Result |
+|---|---|
+| `../.venv/bin/python -m pytest -q tests/test_health_check_validation.py` | 29 passed in 0.02s |
+| `../.venv/bin/python -m pytest -q` | **533 passed in 0.16s** |
+| `../.venv/bin/ruff check .` | All checks passed! |
+| `../.venv/bin/ruff format --check .` | **28 files already formatted** |
+| `git diff --check` (repo root) | no output, exit 0. Untracked changed files also scanned for trailing whitespace: 0 matches. |
+
+Total 533 = 515 + 18. Per file: **health_check_validation 29** (+18); all other files unchanged.
+
+---
+
+## 2026-11-28 — Evidence mutation safety review
+
+Commands run from `backend/`. Environment unchanged. Previous results above are unchanged.
+
+**Baseline:** `pytest -q` 533 passed in 0.15s; `ruff check .` All checks passed!; `ruff format --check .` 28 files already formatted.
+
+**New file only:** `pytest -q tests/test_evidence_mutation_safety.py` → 21 passed in 0.02s;
+`ruff check` passed; `ruff format --check` 1 file already formatted.
+
+**Check that the tests can fail (manual, not in the suite):** `assert_deeply_immutable`
+on `model_construct` instances: plain-dict `attributes` → detected
+(`field 'attributes' holds mutable dict`); list inside the proxy → detected
+(`attributes['k'] is mutable list`). The scanner's ability to fail is covered in-suite by 7 self-tests.
+
+**Final run (latest verified result):**
+
+| Command | Result |
+|---|---|
+| `../.venv/bin/python -m pytest -q` | **554 passed in 0.16s** |
+| `../.venv/bin/ruff check .` | All checks passed! |
+| `../.venv/bin/ruff format --check .` | **29 files already formatted** (one new test file) |
+| `git diff --check` (repo root) | no output, exit 0. New untracked test file scanned separately for trailing whitespace: 0 matches. |
+
+Total 554 = 533 + 21. Per file: **evidence_mutation_safety 21** (new); all others unchanged.

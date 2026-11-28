@@ -38,10 +38,8 @@ class ServiceTopology(BaseModel):
                 raise ValueError(f"Unknown dependency target: {target_id}")
 
             edge = (source_id, target_id)
-
             if edge in seen_edges:
                 raise ValueError(f"Duplicate dependency edge: {source_id} -> {target_id}")
-
             seen_edges.add(edge)
 
             target_kind = service_by_id[target_id].kind

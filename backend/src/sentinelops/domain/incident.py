@@ -8,9 +8,9 @@ the hidden GroundTruth and must never reach the investigator.
 from collections.abc import Mapping
 from datetime import timedelta
 from types import MappingProxyType
-from typing import Self
+from typing import Annotated, Self
 
-from pydantic import BaseModel, ConfigDict, Field, model_validator
+from pydantic import BaseModel, ConfigDict, Strict, StringConstraints, model_validator
 
 from sentinelops.domain.datetimes import UtcDatetime
 from sentinelops.domain.enums import IncidentStatus, Severity
@@ -48,7 +48,12 @@ class Incident(BaseModel):
     model_config = ConfigDict(frozen=True, extra="forbid")
 
     id: IncidentId
-    title: str = Field(min_length=TITLE_MIN_LENGTH, max_length=TITLE_MAX_LENGTH)
+    # Strict(): lax mode would decode bytes/bytearray to str (cf. BUG-001).
+    title: Annotated[
+        str,
+        Strict(),
+        StringConstraints(min_length=TITLE_MIN_LENGTH, max_length=TITLE_MAX_LENGTH),
+    ]
     severity: Severity
     status: IncidentStatus
     reported_service_id: ServiceId

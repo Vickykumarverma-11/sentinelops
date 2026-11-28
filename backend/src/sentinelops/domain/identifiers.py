@@ -4,6 +4,8 @@ from typing import Annotated
 
 from pydantic import AfterValidator, Strict, StringConstraints
 
+_EVIDENCE_ID_PATTERN = re.compile(r"^INC-[0-9A-F]{6}-(?:LOG|MET|HC)-[0-9]{4}$")
+
 _INCIDENT_ID_PATTERN = re.compile(r"^INC-[0-9A-F]{6}$")
 
 # DOMAIN_MODEL.md §5.1
@@ -30,9 +32,17 @@ def validate_incident_id(value: str) -> str:
     return value
 
 
+def validate_evidence_id(value: str) -> str:
+    if not isinstance(value, str) or not _EVIDENCE_ID_PATTERN.fullmatch(value):
+        raise ValueError("Evidence ID must match INC-XXXXXX-(LOG|MET|HC)-NNNN")
+
+    return value
+
+
 # Validated identifier types for use as Pydantic model fields. They are plain
 # ``str`` at runtime; validation happens when a model is constructed.
 # Strict(): in its default lax mode Pydantic would decode ``bytes`` into ``str``;
 # identifiers must arrive as real strings (JSON strings are still accepted).
 IncidentId = Annotated[str, Strict(), AfterValidator(validate_incident_id)]
 ServiceId = Annotated[str, Strict(), StringConstraints(pattern=SERVICE_ID_PATTERN)]
+EvidenceId = Annotated[str, Strict(), AfterValidator(validate_evidence_id)]

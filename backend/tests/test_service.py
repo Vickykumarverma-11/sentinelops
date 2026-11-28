@@ -19,7 +19,7 @@ def test_valid_service():
 
 @pytest.mark.parametrize(
     "service_id",
-    ["order-service", "payment-service", "database", "redis"],
+    ["order-service", "payment-service", "database", "redis-cache"],
 )
 def test_valid_service_ids(service_id):
     service = Service(
@@ -101,3 +101,58 @@ def test_service_is_immutable():
 
     with pytest.raises(ValidationError):
         service.display_name = "Modified Service"
+
+
+# ------------------------------------------------- strict text validation
+
+NON_STRING_DISPLAY_NAMES = [
+    pytest.param(b"Order Service", id="bytes"),
+    pytest.param(bytearray(b"Order Service"), id="bytearray"),
+    pytest.param(123, id="int"),
+    pytest.param(True, id="bool"),
+    pytest.param(["Order Service"], id="list"),
+    pytest.param({"name": "Order Service"}, id="dict"),
+]
+
+
+@pytest.mark.parametrize("display_name", NON_STRING_DISPLAY_NAMES)
+def test_non_string_display_name_is_rejected(display_name):
+    with pytest.raises(ValidationError):
+        Service(
+            id="order-service",
+            display_name=display_name,
+            kind=ServiceKind.APPLICATION,
+        )
+
+
+@pytest.mark.parametrize(
+    "display_name",
+    [
+        pytest.param("Order Service", id="normal"),
+        pytest.param("Servicio de Pedidos — café ✓ 数据库", id="unicode"),
+        pytest.param("  Order Service  ", id="surrounding-whitespace"),
+        pytest.param(" ", id="single-space"),
+    ],
+)
+def test_valid_display_name_is_stored_verbatim(display_name):
+    service = Service(
+        id="order-service",
+        display_name=display_name,
+        kind=ServiceKind.APPLICATION,
+    )
+
+    assert service.display_name == display_name
+
+
+def test_display_name_json_string_is_accepted():
+    payload = '{"id": "order-service", "display_name": "Order Service", "kind": "application"}'
+
+    assert Service.model_validate_json(payload).display_name == "Order Service"
+
+
+@pytest.mark.parametrize("token", ["123", "true", '["Order Service"]', "null"])
+def test_display_name_json_non_string_is_rejected(token):
+    payload = f'{{"id": "order-service", "display_name": {token}, "kind": "application"}}'
+
+    with pytest.raises(ValidationError):
+        Service.model_validate_json(payload)

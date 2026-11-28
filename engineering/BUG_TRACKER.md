@@ -20,3 +20,75 @@
 - **Verification:** the full suite gives 158 passed.
 - **Lesson:** Pydantic's lax-mode coercions (bytes→str, int→datetime) are easy
   to miss. Domain identifier and datetime types use `Strict()`.
+
+---
+
+## BUG-002: Strict float attribute values accepted `Decimal`
+
+- **Found:** 2026-11-27, by `test_unsupported_attribute_value_type_is_rejected[decimal]`
+  during LogEvent development (never committed)
+- **Status:** Fixed (2026-11-27)
+- **Symptom:** `LogEvent(attributes={"k": Decimal("1.5")})` succeeded. The value
+  was stored as float `1.5`.
+- **Root cause:** In pydantic 2.14.4, `Annotated[float, Strict()]` still accepts
+  `Decimal` and converts it, which can lose precision (`Decimal("0.1")` →
+  `0.1000000000000000055…`). `Strict()` didn't block this, unlike `bytes→str`
+  (BUG-001).
+- **Fix:** a `BeforeValidator` on the float branch of `AttributeValue` requires
+  `isinstance(value, float)`. Ints still match the strict int branch, and JSON
+  numbers are unaffected.
+- **Verification:** `test_log_event.py` 159 passed; full suite 435 passed.
+- **Lesson:** `Strict()` does not mean "exact type" for every Pydantic type.
+  Each accepted type needs a test against near-miss inputs.
+
+---
+
+## BUG-003: HealthCheckResult `response_time_ms` and `detail` accept lax coercions and infinity
+
+- **Found:** 2026-11-28, by manual probing during the Evidence milestone cleanup
+  (not by a test)
+- **Status:** **Fixed** (2026-11-28, developer-authorized). Logged Open
+  earlier the same day.
+- **Symptom** (`domain/health_check.py:18-19`, observed with pydantic 2.14.4):
+  - `response_time_ms="12.5"` → stored as `12.5` (str coerced to float).
+  - `response_time_ms=True` → stored as `1.0` (bool coerced to float).
+  - `response_time_ms=float("inf")` → accepted. `ge=0` rejects NaN but not `+inf`.
+  - `detail=b"x"` → stored as `"x"` (bytes decoded to str, the BUG-001 pattern).
+- **Impact:**
+  - `model_dump_json()` emits `inf` as `null`, so a JSON round trip silently
+    changes the value from `inf` to `None` without an error.
+  - `json.dumps(..., allow_nan=False)`, the §6.5 canonical serialization rule,
+    raises `ValueError: Out of range float values are not JSON compliant: inf`.
+    A store holding such a result could not be fingerprinted.
+- **Root cause:** both fields use lax-mode `float` / `str`. The `LogEvent`
+  fields were made strict (BUG-001, BUG-002); these weren't.
+- **Regression tests first:** 36 tests added to `tests/test_health_check.py`.
+  Run against the unfixed code: **12 failed, 46 passed**. Failures: `+inf`;
+  `"12.5"`, `"inf"`, `True`, `False`, `b"12.5"` for `response_time_ms`;
+  `bytes`, `bytearray` for `detail`; JSON `Infinity`, `"12.5"`, `"inf"`, `true`.
+  NaN and `-inf` already failed `ge=0`; those tests now guard them explicitly.
+- **Fix** (`domain/health_check.py`, the `LogEvent` pattern):
+  - `response_time_ms: Annotated[float, Strict(), Field(ge=0, allow_inf_nan=False)] | None = None`
+  - `detail: Annotated[str, Strict(), StringConstraints(max_length=500)] | None = None`
+  - Ints are still accepted and stored as `float` (strict float allows int).
+    JSON numbers and strings are still accepted.
+- **Verification:** `test_health_check.py` 58 passed; full suite **473 passed**;
+  Ruff lint passed; 28 files already formatted; `git diff --check` clean.
+  A JSON round trip preserves the value; `0.0` serializes as `0.0`, not `null`;
+  invalid values can no longer be constructed, so they can't serialize as `null`.
+- **Refinement (2026-11-28, developer-authorized): reject `Decimal`.** After
+  the fix above, a finite `Decimal` was still accepted (`Decimal("1.5")` →
+  `1.5`), as in BUG-002.
+  - Tests first: `test_decimal_response_time_is_rejected` (6 cases: `1.5`, `0`,
+    `12`, `Infinity`, `-Infinity`, `NaN`). Against the code at that point:
+    **3 failed, 61 passed**. The 3 finite cases failed; the non-finite ones were
+    already rejected.
+  - Fix: `ResponseTimeMs` type alias with a `BeforeValidator(_require_int_or_float)`.
+    It's adapted from BUG-002's `log_event._require_float`, which can't be
+    reused as is because it rejects ints, and ints must stay accepted here.
+    `bool` is rejected explicitly because it's an `int` subclass. `LogEvent` is unchanged.
+  - Verification: `test_health_check.py` 64 passed; full suite **479 passed**;
+    Ruff lint passed; 28 files already formatted; `git diff --check` clean.
+    `None` is still accepted, `-1` rejected, and JSON `12` round-trips as `12.0`.
+- **Lesson:** every float field that reaches canonical serialization needs
+  `allow_inf_nan=False`. `ge=0` rejects NaN but not `+inf`.
