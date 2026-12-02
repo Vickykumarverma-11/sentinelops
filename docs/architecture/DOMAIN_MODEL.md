@@ -1,9 +1,38 @@
 # SentinelOps Domain Model — v0.3
 
 > **Status:** ARCHITECTURE APPROVED (ADR-004, R1, R2 decided 2026-11-27).
-> Pending final documentation review. Nothing here is implemented yet.
-> **Date:** 2026-11-27
-> **Scope:** Domain design only. No simulator, tools or AI implementation.
+> Partially implemented: the core domain models and their validation exist in
+> `backend/src/sentinelops/` (see §0). The simulator, evidence store, diagnostics,
+> investigator, remediation, evaluation and API are not implemented.
+> **Date:** 2026-11-27 (contracts) · status updated 2026-12-02 (no contract changes)
+> **Scope:** Domain design. The planned AI investigator is specified separately in
+> [`AI_INVESTIGATOR.md`](AI_INVESTIGATOR.md).
+
+## 0. Implementation status (as of 2026-12-02)
+
+This section reports what exists in code. It does not change any contract below.
+Verified against `backend/src/sentinelops/` and `backend/tests/` at commit
+`13c5229` (554 tests passing).
+
+| Area | Spec | Status |
+|---|---|---|
+| `Service`, `Dependency`, `ServiceTopology` (validation, acyclicity, traversal, approved E1–E7 tested) | §5.1, §5.2 | **Implemented** |
+| `Incident` with UTC window validation and lifecycle `transition_to()` | §5.3 | **Implemented** |
+| `IncidentId`, `ServiceId`, `EvidenceId`, `UtcDatetime`, domain errors | §5.3, §5.5–5.7 | **Implemented** |
+| Shared `Evidence` base (incident ownership + ID type segment) | §4, §5.5–5.7 | **Implemented** |
+| `LogEvent` with deeply immutable `attributes` | §5.5, §6.3 | **Implemented** |
+| `HealthCheckResult` | §5.7 | **Implemented** |
+| Topology-aware health-check validation (`evidence/validation.py`) | §5.7 | **Implemented** |
+| Static no-validation-bypass scan of production code | §6.3 | **Implemented** (test) |
+| `MetricSnapshot`, `MetricName` registry | §5.6 | Not implemented |
+| `RootCause`, `RootCauseCategory` | §5.4 | Not implemented |
+| `InvestigationResult`, `InvestigationTrace` | §5.8, §5.9 | Not implemented |
+| Sealed `EvidenceStore`, canonical serialization, fingerprint | §6.3, §6.5 | Not implemented |
+| Simulator, scenarios, `GroundTruth`, T5–T7 | §3, §6.1, §6.4 | Not implemented |
+| Diagnostic tools, rules engine, evidence validator (§5.4.1) | §2, §5.4.1 | Not implemented |
+| LangGraph investigator | [`AI_INVESTIGATOR.md`](AI_INVESTIGATOR.md) | Not implemented (planned) |
+| Remediation, evaluation, API | §2 | Not implemented |
+| Isolation tests T1–T4, T8–T10 | §6.2 | Not implemented (need the modules they guard) |
 
 ## Changes from v0.2
 
@@ -92,6 +121,11 @@ flowchart LR
     classDef hidden fill:#fde2e2,stroke:#c0392b,color:#000;
     class GT hidden;
 ```
+
+The LangGraph investigator's planned internals (state, six diagnostic tools,
+routing, bounds and the validation step) are documented in
+[`AI_INVESTIGATOR.md`](AI_INVESTIGATOR.md). It uses the contracts in this
+document unchanged.
 
 ### 2.1 Repository and package layout (approved, Q2)
 

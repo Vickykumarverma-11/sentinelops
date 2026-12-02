@@ -318,3 +318,39 @@ on `model_construct` instances: plain-dict `attributes` → detected
 | `git diff --check` (repo root) | no output, exit 0. New untracked test file scanned separately for trailing whitespace: 0 matches. |
 
 Total 554 = 533 + 21. Per file: **evidence_mutation_safety 21** (new); all others unchanged.
+
+---
+
+## 2026-12-02 — Phase 1 documentation cleanup
+
+Documentation-only change; no production code or tests modified. Commands run
+from the repository root with `.venv` activated. Environment unchanged.
+Previous results above are unchanged.
+
+**Baseline (before changes):** `pytest -q` 554 passed in 0.23s.
+
+**Final run (latest verified result):**
+
+| Command | Result |
+|---|---|
+| `pytest -q` | **554 passed in 0.20s** |
+| `ruff check backend` | All checks passed! |
+| `ruff format --check backend` | **29 files already formatted** |
+| `git diff --check` | no output, exit 0. New untracked `docs/architecture/AI_INVESTIGATOR.md` scanned separately for trailing whitespace: 0 matches. |
+
+Total unchanged at 554.
+
+---
+
+## 2026-12-03 — Investigator workflow defaults (documentation)
+
+Documentation-only change; no production code or tests modified. Commands run
+from the repository root with `.venv` activated. Environment unchanged.
+Previous results above are unchanged.
+
+| Command | Result |
+|---|---|
+| `pytest -q` | **554 passed** |
+| `ruff check backend` | All checks passed! |
+| `ruff format --check backend` | **29 files already formatted** |
+| `git diff --check` | no output, exit 0. Untracked `docs/architecture/AI_INVESTIGATOR.md` scanned separately for trailing whitespace: 0 matches. |

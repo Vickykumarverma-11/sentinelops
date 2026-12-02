@@ -632,3 +632,105 @@ No test asserts Pydantic's own `model_copy(update=...)` behaviour.
   only `src/sentinelops`, not tests or future out-of-package scripts.
 - The scan forbids `model_copy` entirely, including the harmless no-update
   form. If a genuine need arises, the scan would need an explicit, reviewed exception.
+
+---
+
+## 2026-12-02 — Phase 1 documentation cleanup and planned AI investigator architecture
+
+Documentation only. Starting state: `main` at `13c5229`, clean, in sync with
+`origin/main`; 554 tests passing.
+
+**Implementation status verified against code** (`backend/src/sentinelops/`):
+
+- Implemented: `Service`, `Dependency`, `ServiceTopology`, `Incident`,
+  `IncidentId` / `ServiceId` / `EvidenceId` / `UtcDatetime`, domain errors,
+  `Evidence` base, `LogEvent`, `HealthCheckResult`,
+  `validate_health_check_topology()`.
+- Not implemented: `MetricSnapshot`, `RootCause`, `InvestigationResult`,
+  `InvestigationTrace`, sealed `EvidenceStore`, simulator / `GroundTruth`,
+  diagnostic tools, rules engine, evidence validator, investigator,
+  remediation, evaluation, API. `pyproject.toml` declares only pydantic (runtime)
+  and pytest / ruff (dev); no LangGraph, LangChain or Ollama package is installed.
+
+**Changes:**
+
+- `docs/architecture/DOMAIN_MODEL.md`: header status corrected (it said
+  "Nothing here is implemented yet"); new §0 implementation status table;
+  cross-reference to the investigator doc after the §2 diagram. Version stays
+  v0.3; no contract, topology or rule changed.
+- `docs/architecture/AI_INVESTIGATOR.md` (new): planned LangGraph investigator,
+  covering the single agent, local Ollama model (selection pending
+  benchmarking), JSON-safe state, the six diagnostic tools and their common
+  contract, tool-call validation, the planned flow and routing table, bounds
+  mapped to existing `FailureReason` values, structured output, the
+  deterministic validator, safety, remediation and evaluation boundaries, and
+  open questions Q1–Q8.
+- `engineering/ARCHITECTURE_DECISIONS.md`: ADR-012 added (direction Accepted,
+  detailed design Proposed, not implemented). ADR-001 to ADR-011 unchanged.
+- `engineering/PROJECT_OVERVIEW.md`: added "Current Status" and "Planned AI
+  Investigator" sections.
+
+**Resolves:** the open item "`DOMAIN_MODEL.md` header still says 'Nothing here
+is implemented yet'" from the 2026-11-28 entries above. Those entries are left
+as written.
+
+**Resolved by design (to verify at implementation):** the 2026-11-28 risk that
+LangGraph state handling could fail on `LogEvent` (not picklable). The planned
+state carries evidence IDs and JSON-safe dumps only.
+
+**Consistency with R2:** the flow's "Reject / bounded retry or abstain" branch
+is documented within the approved R2 rule: a final rejection is
+`FAILED / validation_rejected`, never `ABSTAINED`. Retry and
+abstain-after-rejection are open questions (Q1, Q2); planned default is no
+retry.
+
+**Not done:** no production code or tests changed, no dependencies installed,
+no benchmark run, no commit.
+
+---
+
+## 2026-12-03 — Investigator workflow defaults and ADR-012 status clarification
+
+Documentation only, after developer review of the 2026-12-02 changes. Starting
+state: those changes uncommitted; 554 tests passing.
+
+**Developer decisions recorded (MVP workflow defaults):**
+
+- Evidence-validation rejection is terminal: `FAILED / validation_rejected`.
+  No retry, and no abstention, after rejection.
+- Tool execution exceptions are terminal: `FAILED / tool_error`.
+- Invalid tool names or arguments are recorded, count against budgets, and the
+  run continues only while configured limits permit.
+- An unparseable structured diagnosis may get a bounded formatting retry. This
+  is not a retry after validation rejection.
+- Reaching the tool-call or iteration limit ends the run immediately with
+  `FAILED / step_limit_exceeded`; no forced final diagnosis.
+
+**Changes:**
+
+- `docs/architecture/AI_INVESTIGATOR.md`:
+  - Header states what is Accepted (direction, §3.3 defaults) versus Proposed.
+  - §3 flow: the rejection branch now reads
+    `Reject: FAILED / validation_rejected (terminal, no retry)` instead of
+    `Reject / bounded retry or abstain`.
+  - §3.2 routing rows for step limit, invalid tool request, tool exception,
+    unparseable diagnosis and rejection updated to the defaults.
+  - §3.3 replaced: "The 'Reject / bounded retry or abstain' branch" → "MVP
+    workflow defaults (decided 2026-12-03)", with a defaults table, R2 restated
+    unchanged, and why the formatting retry keeps the approved trace shape.
+    This also removes a wrong cross-reference ("open questions (§10)"; the
+    section is §11).
+  - §7.3 bounds table: formatting-retry bound named; tool exception row added.
+  - §11: Q1–Q4 moved to a "Decided" table (§11.1). Q5–Q8 remain open, with
+    their original numbers kept for traceability with the 2026-12-02 entry.
+- `engineering/ARCHITECTURE_DECISIONS.md`: ADR-012 status split into
+  direction (Accepted), MVP workflow defaults (Accepted), detailed design
+  (Proposed) and implementation (not started), with an explicit list of what
+  remains Proposed. Index row updated. ADR-001 to ADR-011 unchanged.
+
+**R2 unchanged.** With no retry after rejection, the approved
+`InvestigationTrace` shape (DOMAIN_MODEL.md §5.9) needs no change.
+`DOMAIN_MODEL.md` was not edited in this step.
+
+**Not done:** no production code or tests changed, no dependencies installed,
+no benchmark run, no commit.

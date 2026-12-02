@@ -225,3 +225,50 @@ Review and commit the Service, Dependency, and ServiceTopology domain implementa
 
 - At the investigator milestone: verify LangGraph state handling with `LogEvent`, or carry evidence IDs/JSON only.
 - Outdated `DOMAIN_MODEL.md` header. Developer review, then commit.
+
+## 2026-12-02 — Phase 1 Documentation Cleanup
+
+### Completed
+
+- Verified implementation status against code: core domain models, evidence
+  models and health-check topology validation are implemented (554 tests);
+  simulator, evidence store, diagnostics, investigator, remediation, evaluation
+  and API are not.
+- Corrected the outdated "Nothing here is implemented yet" header in
+  `DOMAIN_MODEL.md` and added an implementation status table (§0).
+- Documented the planned LangGraph AI investigator in
+  `docs/architecture/AI_INVESTIGATOR.md` and recorded ADR-012.
+- Added current status and planned investigator sections to `PROJECT_OVERVIEW.md`.
+- No production code or tests changed. 554 tests passing; Ruff lint passed;
+  29 files already formatted; `git diff --check` clean.
+
+### Pending
+
+- Developer review of `AI_INVESTIGATOR.md` and ADR-012, including open
+  questions Q1–Q8 (retry after rejection, abstain after rejection, step-limit
+  behaviour, tool-error policy, tool schemas, numeric limits, error-pattern
+  scope, checkpointing).
+- Commit after review.
+
+### Next Milestone
+
+`MetricSnapshot` evidence model (§5.6), then the sealed `EvidenceStore` (§6.3).
+
+## 2026-12-03 — Investigator Workflow Defaults
+
+### Completed
+
+- Recorded the developer's MVP workflow defaults in `AI_INVESTIGATOR.md` §3.3:
+  rejection, tool exceptions and step limits are terminal; invalid tool
+  requests count against budgets; only an unparseable diagnosis gets a bounded
+  formatting retry.
+- Closed open questions Q1–Q4; Q5–Q8 remain open (tool schemas, numeric limits,
+  `analyse_error_patterns()` scope, checkpoint persistence).
+- ADR-012 status split: direction Accepted, workflow defaults Accepted,
+  detailed design Proposed, implementation not started.
+- No production code or tests changed. 554 tests passing; Ruff lint passed;
+  29 files already formatted; `git diff --check` clean.
+
+### Pending
+
+- Developer review, then commit of the Phase 1 documentation changes.

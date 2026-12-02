@@ -4,6 +4,7 @@ Status values: **Proposed** → **Accepted** / **Rejected** / **Superseded**.
 "Accepted" is used only where the developer explicitly approved the decision.
 
 Full design: [`docs/architecture/DOMAIN_MODEL.md`](../docs/architecture/DOMAIN_MODEL.md) (v0.3).
+Planned investigator: [`docs/architecture/AI_INVESTIGATOR.md`](../docs/architecture/AI_INVESTIGATOR.md).
 
 ## Index
 
@@ -20,6 +21,7 @@ Full design: [`docs/architecture/DOMAIN_MODEL.md`](../docs/architecture/DOMAIN_M
 | 009 | No persistence in the domain milestone | Proposed |
 | 010 | HealthCheckResult evidence type | **Accepted** (review Q3) · field design Proposed |
 | 011 | Investigation outcome separate from root cause; validation rejection | **Accepted** (requirement + R2) |
+| 012 | LangGraph AI investigator architecture (planned) | Single-agent direction **Accepted** (2026-12-02) · MVP workflow defaults **Accepted** (2026-12-03) · detailed design Proposed · implementation not started |
 
 ---
 
@@ -264,3 +266,83 @@ Full design: [`docs/architecture/DOMAIN_MODEL.md`](../docs/architecture/DOMAIN_M
 - **Consequences:** A crashing or hallucinating investigator can't score as
   "correctly abstained". Every rejected diagnosis stays auditable, and the
   rejection rate becomes a first-class signal of LLM reliability.
+
+## ADR-012: LangGraph AI investigator architecture (planned)
+
+- **Status:** recorded per part.
+
+  | Part | Status |
+  |---|---|
+  | Single-agent LangGraph architecture direction | **Accepted** (2026-12-02, developer instruction) |
+  | MVP workflow defaults (terminal and retry behaviour, AI_INVESTIGATOR.md §3.3) | **Accepted** (2026-12-03, developer review) |
+  | Detailed implementation design | **Proposed** |
+  | Implementation | **Not started.** No LangGraph, LangChain or Ollama dependency is installed. |
+
+  Acceptance of the direction does **not** approve every graph detail, numeric
+  limit or tool schema in AI_INVESTIGATOR.md. Those remain Proposed until
+  reviewed individually.
+- **Context:** The domain contracts (ADR-003, 004, 005, 006, 010, 011) are
+  approved and the core domain models are implemented. The investigator's
+  architecture needs to be fixed before implementation so that it is built on
+  those contracts rather than around them.
+- **Decision — architecture direction (Accepted):**
+  - One primary LangGraph investigator agent; no multi-agent orchestration in
+    the MVP.
+  - A locally hosted Ollama model. The model is selected **only after**
+    benchmarking on the development hardware. No model is selected and no
+    benchmark has been run.
+  - Six structured, read-only diagnostic tools: `get_service_health()`,
+    `query_service_logs()`, `get_service_metrics()`, `inspect_dependencies()`,
+    `analyse_error_patterns()`, `get_incident_details()`. They return actual
+    simulated data from the sealed evidence store and the domain topology, never
+    `GroundTruth`.
+  - Explicit investigation state.
+  - Conditional graph routing.
+  - Bounded tool calls and investigation iterations.
+  - Structured investigation output.
+  - Deterministic evidence validation outside the LLM, in `diagnostics/`,
+    using the store and topology only. The LLM cannot validate its own
+    diagnosis.
+  - Tool names and arguments are validated before execution. No shell
+    commands or infrastructure operations.
+  - Log messages, health-check details and other diagnostic text are untrusted
+    input.
+  - Remediation stays a separate, allowlisted, approval-gated subsystem with no
+    node or tool in the investigator graph.
+  - Evaluation alone compares investigator output with hidden `GroundTruth`.
+- **Decision — MVP workflow defaults (Accepted 2026-12-03):**
+  - Evidence-validation rejection is terminal: `FAILED / validation_rejected`.
+    No retry after rejection and no abstention after rejection.
+  - A tool execution exception is terminal: `FAILED / tool_error`.
+  - Invalid tool names or arguments are recorded, count against the budgets,
+    and the run continues only while the configured limits permit.
+  - An unparseable structured diagnosis may get a bounded **formatting retry**.
+    This happens before validation and is not a retry after validation
+    rejection.
+  - Reaching the tool-call or iteration limit ends the run immediately with
+    `FAILED / step_limit_exceeded`. No forced final diagnosis.
+- **Proposed (not yet approved):**
+  - The node breakdown and routing table in AI_INVESTIGATOR.md §3.1–§3.2.
+  - The state field list (§4), including carrying evidence as IDs and
+    JSON-safe dumps rather than model instances (LogEvent is not picklable).
+  - The common tool contract and per-tool outputs (§5); exact typed input and
+    output schemas are still open (Q5).
+  - Numeric limits, including the formatting-retry bound (Q6, after model
+    benchmarking).
+  - The separate invalid-model-output budget.
+  - `analyse_error_patterns()` scope (Q7) and checkpoint persistence (Q8).
+- **Unchanged:** R2 (ADR-011) applies as approved. A validator rejection is
+  `FAILED / validation_rejected`, never `ABSTAINED`, and the rejected proposal
+  and its rejections are preserved in the trace. Because there is no retry
+  after rejection, the approved `InvestigationTrace` shape (one
+  `proposed_diagnosis`, one `validation`) needs no change.
+- **Alternatives considered:** multi-agent graph (more moving parts, harder to
+  evaluate, no clear diagnostic benefit at five services); letting the LLM
+  self-check its diagnosis (circular, not deterministic); hosted LLM APIs
+  (outside the local-only constraint); retry after validation rejection
+  (rejected for MVP: needs a trace-shape change and complicates the validation
+  rejection rate).
+- **Consequences:** The rules-engine baseline and the agent share tools,
+  validator and evaluation, so they are directly comparable. Isolation tests
+  T8–T10 cover the agent entry points; T9's agent variant runs with a stubbed
+  model so it does not need Ollama.
