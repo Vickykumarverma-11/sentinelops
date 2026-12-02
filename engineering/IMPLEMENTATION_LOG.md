@@ -734,3 +734,31 @@ state: those changes uncommitted; 554 tests passing.
 
 **Not done:** no production code or tests changed, no dependencies installed,
 no benchmark run, no commit.
+
+## Scenario Fixture Loading
+
+### Components
+- `simulation/scenarios/models.py`
+  - FaultCategory
+  - ScenarioDefinition
+  - Scenario ID, seed and time-window validation
+
+- `simulation/scenarios/registry.py`
+  - Scenario registration and retrieval
+  - Duplicate ID detection
+  - Deterministic sorted access
+  - Registry sealing
+  - Atomic register_many() operation
+
+- `simulation/scenarios/loader.py`
+  - Recursive scenario.json discovery
+  - Deterministic path ordering
+  - JSON validation through Pydantic model_validate_json()
+  - Atomic registration after all fixtures validate
+  - ScenarioFixtureError for loading and registration failures
+
+### Fixture
+- `simulation/scenarios/database_connection_exhaustion/scenario.json`
+
+### Reliability
+All fixtures are validated before batch registration. Invalid fixtures or duplicate IDs do not partially modify the registry.

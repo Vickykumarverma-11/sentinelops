@@ -346,3 +346,23 @@ Planned investigator: [`docs/architecture/AI_INVESTIGATOR.md`](../docs/architect
   validator and evaluation, so they are directly comparable. Isolation tests
   T8–T10 cover the agent entry points; T9's agent variant runs with a stubbed
   model so it does not need Ollama.
+
+## ADR — Deterministic and Atomic Scenario Fixture Loading
+
+### Decision
+Scenario fixtures are discovered recursively from the public scenario directory and processed in sorted path order.
+
+All fixture files must be parsed and validated before any scenario is registered.
+
+ScenarioRegistry provides register_many() to validate an entire batch, detect duplicates and update registry state only after successful validation.
+
+### Rationale
+- Prevent partial scenario registration.
+- Ensure deterministic fixture processing.
+- Keep fixture parsing separate from registry responsibilities.
+- Fail clearly when scenario definitions are invalid.
+
+### Boundaries
+- Public scenario metadata is loaded separately from hidden GroundTruth.
+- The fixture loader does not seal the registry.
+- Atomicity covers validation and duplicate failures in the current single-process registry; it is not a concurrency or database transaction guarantee.

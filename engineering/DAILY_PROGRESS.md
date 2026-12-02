@@ -272,3 +272,23 @@ Review and commit the Service, Dependency, and ServiceTopology domain implementa
 ### Pending
 
 - Developer review, then commit of the Phase 1 documentation changes.
+
+## 2026-12-03 — Scenario Fixture Loading
+
+### Completed
+- Implemented FaultCategory with four supported incident categories.
+- Implemented immutable ScenarioDefinition with strict validation.
+- Implemented ScenarioRegistry with duplicate detection, deterministic ordering and sealing.
+- Added JSON scenario fixture for database connection exhaustion.
+- Implemented recursive, deterministic scenario fixture discovery.
+- Added atomic batch registration through register_many().
+- Added failure handling for malformed fixtures, invalid metadata, duplicate IDs and sealed registries.
+
+### Verification
+- Full test suite: 601 passed.
+- Ruff lint: passed.
+- Ruff formatting: passed.
+- Git diff check: passed.
+
+### Next
+Implement deterministic simulation generation using scenario seeds.

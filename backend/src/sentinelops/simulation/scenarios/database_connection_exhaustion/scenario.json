@@ -1,0 +1,11 @@
+{
+    "scenario_id": "database-connection-exhaustion-01",
+    "name": "Database Connection Exhaustion",
+    "description": "An incident where database connection availability becomes insufficient to handle incoming application requests.",
+    "seed": 42,
+    "severity": "sev1",
+    "reported_service_id": "order-service",
+    "window_start": "2026-12-03T10:00:00Z",
+    "window_end": "2026-12-03T12:00:00Z",
+    "fault_category": "database_connection_exhaustion"
+}
