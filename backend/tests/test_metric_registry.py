@@ -2,11 +2,11 @@ from datetime import UTC, datetime
 
 import pytest
 
+from sentinelops.domain.metric_snapshot import MetricSnapshot
 from sentinelops.simulation.metrics.definitions import (
     MetricDefinition,
     MetricValueType,
 )
-from sentinelops.simulation.metrics.models import MetricSnapshot
 from sentinelops.simulation.metrics.registry import (
     DuplicateMetricError,
     MetricNotFoundError,

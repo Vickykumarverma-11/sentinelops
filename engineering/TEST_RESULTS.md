@@ -466,3 +466,31 @@ both `X` and `X.Y`. Fixed so that each imported name gives at most one violation
 | `git diff --check` (repo root) | no output, exit 0. The new untracked test file was scanned separately for trailing whitespace: 0 matches. |
 
 Total 934 = 851 + 83.
+
+---
+
+## 2026-12-04 — M2: MetricSnapshot moved to domain
+
+Commands run from `backend/`. Environment unchanged. Baseline: 934 passed.
+
+**Behaviour fingerprint** (scratch script; not in the suite): before and after
+the move, 30 lines each, `diff` empty. The generator digest over 125 snapshots
+is `e98023dc050d52e99b887e9da3dfe0e0abafb895f5c3e9a71ff14e7c3b1fa2e7` both times.
+
+**First lint run after the move:** `ruff check .` gave 1 error, E501 on the new
+module docstring (101 > 100). Shortened; the fingerprint was re-run and is
+still identical.
+
+**Final run (latest verified result):**
+
+| Command | Result |
+|---|---|
+| `pytest -q tests/test_metric_snapshot.py` | 16 passed |
+| `pytest -q tests/test_evidence.py tests/test_evidence_mutation_safety.py tests/test_evidence_identifier.py` | 70 passed |
+| `pytest -q tests/test_import_boundaries.py` | 83 passed. T1: 28 modules scanned (`domain.metric_snapshot` in, `simulation.metrics.models` gone), 0 violations. |
+| `pytest -q` | **947 passed in 0.88s** |
+| `ruff check .` | All checks passed! |
+| `ruff format --check .` | **55 files already formatted** |
+| `git diff --check` (repo root) | no output, exit 0. The new untracked module was scanned separately for trailing whitespace: 0 matches. |
+
+Total 947 = 934 + 13 (test_evidence +7, test_evidence_mutation_safety +6).

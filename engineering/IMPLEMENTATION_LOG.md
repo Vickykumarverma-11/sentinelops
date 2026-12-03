@@ -988,3 +988,72 @@ its self-tests and the T1 test, following the `test_evidence_mutation_safety.py`
   `investigation` and its tools in `diagnostics` (investigation → diagnostics).
   The §2.2 allow-list does not permit that import. Nothing is affected yet,
   because neither package exists.
+
+---
+
+## 2026-12-04 — M2: move MetricSnapshot to `domain/metric_snapshot.py` (ADR-013 migration)
+
+Structural move; no metric-contract change. Starting state: 934 passed, T1 0
+violations, Ruff clean.
+
+**Found before the move:**
+
+- `simulation/metrics/models.py` was unchanged since commit `235a602`. It held
+  `validate_metric_values`, `MetricValues` and `MetricSnapshot(Evidence)`
+  (`EVIDENCE_TYPE = "MET"`, field `metrics: MetricValues`), importing only
+  `domain.evidence`, the standard library and pydantic.
+- References:
+  - production: `registry.py:11` and `generator.py:26` (`MetricSnapshot`),
+    `baseline.py:25` (`MetricValues`, so it moved with the class);
+  - tests: `test_metric_snapshot.py:6`, `test_metric_registry.py:9`,
+    `test_metric_generator.py:41`.
+  - `test_import_boundaries.py:413` names the module only as text inside a fake
+    package used by the analyser's self-tests, so it was not changed.
+
+**Changes:**
+
+- `simulation/metrics/models.py` → `domain/metric_snapshot.py` (plain `mv`,
+  nothing staged). The only edit is the module docstring (line 1). No re-export
+  is left at the old path, which now raises `ModuleNotFoundError`.
+- Imports updated from `sentinelops.simulation.metrics.models` to
+  `sentinelops.domain.metric_snapshot` in `baseline.py`, `generator.py`,
+  `registry.py` and the three metric test files. `ruff check --select I --fix`
+  re-sorted the moved import line in 4 files (order only).
+- `tests/test_evidence.py` (+7):
+  - MET rejects LOG and HC IDs;
+  - MET rejects a foreign-incident ID;
+  - HC and LOG reject MET IDs;
+  - it is domain `Evidence` with `EVIDENCE_TYPE` MET, in the new module;
+  - the old module path cannot be imported.
+- `tests/test_evidence_mutation_safety.py` (+6): `make_metric_snapshot` added to
+  `EVIDENCE_FACTORIES`, so the JSON identity checks and the three
+  deep-immutability checks now cover MET. The `wrong-evidence-type` tamper now
+  uses "a type other than the evidence's own". For LOG and HC that is still
+  `MET`, so their existing cases are unchanged; MET gets `HC`.
+
+**Behaviour unchanged.** A scratch fingerprint script recorded the following
+before and after the move, and all 30 output lines are identical:
+
+- MRO, fields, model config, defaults;
+- the JSON schema, including the class docstring as its description;
+- results and exact error messages for 20 valid and invalid inputs;
+- JSON and Python round trips;
+- assignment and mapping mutation, both blocked;
+- generator output: 125 snapshots, `MET-0001`…`MET-0125`, SHA-256 `e98023dc…`.
+
+**Not changed:** the `metrics` field name, `Mapping[str, int | float]`,
+empty-mapping acceptance, metric definitions, baseline values, T1 rules,
+ADRs, DOMAIN_MODEL.
+
+**Unresolved architecture issues (for review):**
+
+1. **investigation → diagnostics (found in M1).** AI_INVESTIGATOR.md §2 puts the
+   LangGraph graph in `investigation` and the six tools and validator in
+   `diagnostics`, so `investigation` must import `diagnostics`. DOMAIN_MODEL §2.2
+   (and T1) allow `investigation` to import only `domain` and `evidence`. This
+   must be decided before the investigator is implemented. M2 did not change it.
+2. **Stale path in architecture documents.** DOMAIN_MODEL §0 (the
+   `MetricSnapshot` row) still says the non-conforming `MetricSnapshot` is in
+   `simulation/metrics/models.py`. The ADR-013 context describes the
+   pre-migration state, which is historically correct. Not edited in M2
+   (developer constraint).

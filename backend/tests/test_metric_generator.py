@@ -16,6 +16,7 @@ from pydantic import ValidationError
 
 from sentinelops.domain.enums import ServiceKind
 from sentinelops.domain.identifiers import generate_incident_id
+from sentinelops.domain.metric_snapshot import MetricSnapshot
 from sentinelops.domain.service import Service
 from sentinelops.domain.topology import ServiceTopology
 from sentinelops.simulation.metrics import baseline as baseline_module
@@ -38,7 +39,6 @@ from sentinelops.simulation.metrics.generator import (
     sampling_timestamps,
 )
 from sentinelops.simulation.metrics.loader import load_metric_definitions
-from sentinelops.simulation.metrics.models import MetricSnapshot
 from sentinelops.simulation.metrics.registry import MetricRegistry, MetricValueValidationError
 from sentinelops.simulation.scenarios.models import FaultCategory, ScenarioDefinition
 

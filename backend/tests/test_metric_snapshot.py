@@ -3,7 +3,7 @@ from datetime import UTC, datetime
 import pytest
 from pydantic import ValidationError
 
-from sentinelops.simulation.metrics.models import MetricSnapshot
+from sentinelops.domain.metric_snapshot import MetricSnapshot
 
 
 @pytest.fixture

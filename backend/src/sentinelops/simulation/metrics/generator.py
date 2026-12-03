@@ -15,6 +15,7 @@ from pydantic import TypeAdapter
 
 from sentinelops.domain.datetimes import UtcDatetime
 from sentinelops.domain.identifiers import IncidentId
+from sentinelops.domain.metric_snapshot import MetricSnapshot
 from sentinelops.domain.topology import ServiceTopology
 from sentinelops.simulation.metrics.baseline import HealthyBaseline
 from sentinelops.simulation.metrics.effects import (
@@ -23,7 +24,6 @@ from sentinelops.simulation.metrics.effects import (
     apply_metric_effects,
     validate_metric_effects,
 )
-from sentinelops.simulation.metrics.models import MetricSnapshot
 from sentinelops.simulation.metrics.registry import MetricRegistry
 
 DEFAULT_SAMPLING_INTERVAL = timedelta(minutes=5)

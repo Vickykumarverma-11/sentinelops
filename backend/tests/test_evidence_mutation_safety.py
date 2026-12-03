@@ -24,6 +24,7 @@ from sentinelops.domain.enums import HealthCheckType, HealthStatus, LogLevel
 from sentinelops.domain.evidence import Evidence
 from sentinelops.domain.health_check import HealthCheckResult
 from sentinelops.domain.log_event import LogEvent
+from sentinelops.domain.metric_snapshot import MetricSnapshot
 
 PRODUCTION_ROOT = Path(__file__).resolve().parents[1] / "src" / "sentinelops"
 TIMESTAMP = datetime(2026, 11, 27, 10, 0, tzinfo=UTC)
@@ -133,9 +134,20 @@ def make_health_check() -> HealthCheckResult:
     )
 
 
+def make_metric_snapshot() -> MetricSnapshot:
+    return MetricSnapshot(
+        id="INC-ABCDEF-MET-0001",
+        incident_id="INC-ABCDEF",
+        service_id="database",
+        timestamp=TIMESTAMP,
+        metrics={"connection_utilisation": 0.96, "active_connections": 96},
+    )
+
+
 EVIDENCE_FACTORIES = [
     pytest.param(make_log_event, id="log-event"),
     pytest.param(make_health_check, id="health-check"),
+    pytest.param(make_metric_snapshot, id="metric-snapshot"),
 ]
 
 
@@ -157,7 +169,8 @@ EVIDENCE_FACTORIES = [
         ),
         pytest.param(
             "id",
-            lambda ev: f"{ev.incident_id}-MET-0001",
+            # Any type segment other than the evidence's own (MET for LOG/HC).
+            lambda ev: f"{ev.incident_id}-{'HC' if ev.EVIDENCE_TYPE == 'MET' else 'MET'}-0001",
             "evidence type",
             id="wrong-evidence-type",
         ),

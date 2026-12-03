@@ -349,3 +349,19 @@ Implement deterministic simulation generation using scenario seeds.
 - The api evaluation-endpoint exemption for `simulation.ground_truth` is undefined (no API yet).
 - Decision needed later: investigation → diagnostics import (AI_INVESTIGATOR §2 vs §2.2).
 - Developer approval to start M2.
+
+## 2026-12-04 — M2: MetricSnapshot Moved to Domain
+
+### Completed
+
+- `MetricSnapshot` (with `MetricValues`, `validate_metric_values`) moved
+  unchanged to `domain/metric_snapshot.py`. No re-export. 6 imports updated.
+- Evidence identity and deep-immutability tests extend to MET (+13 tests).
+- Behaviour fingerprint identical before and after. 947 passed. T1: 0 violations.
+  Ruff and diff check clean.
+
+### Pending
+
+- Unresolved: investigation → diagnostics import (AI_INVESTIGATOR §2 vs §2.2/T1).
+- DOMAIN_MODEL §0 still names the old path (doc edit not in M2 scope).
+- Developer approval to start M3.

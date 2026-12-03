@@ -22,7 +22,7 @@ from pydantic import (
 )
 
 from sentinelops.domain.identifiers import ServiceId
-from sentinelops.simulation.metrics.models import MetricValues
+from sentinelops.domain.metric_snapshot import MetricValues
 from sentinelops.simulation.metrics.registry import MetricRegistry
 
 

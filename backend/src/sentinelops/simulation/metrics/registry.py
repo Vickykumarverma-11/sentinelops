@@ -4,11 +4,11 @@ import math
 from collections.abc import Mapping
 from types import MappingProxyType
 
+from sentinelops.domain.metric_snapshot import MetricSnapshot
 from sentinelops.simulation.metrics.definitions import (
     MetricDefinition,
     MetricValueType,
 )
-from sentinelops.simulation.metrics.models import MetricSnapshot
 
 
 class MetricRegistryError(Exception):
