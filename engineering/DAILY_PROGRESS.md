@@ -292,3 +292,30 @@ Review and commit the Service, Dependency, and ServiceTopology domain implementa
 
 ### Next
 Implement deterministic simulation generation using scenario seeds.
+
+## 2026-12-04 — Deterministic Simulation Metric Generation
+
+### Completed
+
+- `simulation/metrics/baseline.py`: immutable `HealthyBaseline` with the approved
+  synthetic healthy values (`healthy-baseline-v1`), validated against `MetricRegistry`.
+- `simulation/metrics/effects.py`: generic `MetricEffect` (fixed value over
+  `[start_at, end_at)`), overlap rejection, separate application step. No
+  category-specific values.
+- `simulation/metrics/generator.py`: deterministic `MetricSnapshot` generation.
+  - 5-minute default interval, grid-only timestamps.
+  - Sorted services, one MET counter per incident.
+  - The 9,999 ID limit is checked before generation.
+  - Every snapshot is validated against the registry.
+- Cache service ID corrected from `redis` to `redis-cache` in both
+  `metric_definitions.json` copies and 2 registry test lines.
+- `ruff format` on 4 previously unformatted files.
+- 163 new tests. 851 passed; Ruff lint and format clean; `git diff --check` clean.
+
+### Pending (separate decisions)
+
+- Move `MetricSnapshot` out of `simulation/` (T1 / §2.2 conflict).
+- Reconcile metric names and schema with DOMAIN_MODEL §5.6 / ADR-008.
+- Choose the canonical `metric_definitions.json` copy.
+- Scenario-specific fault parameters and onset (next milestone).
+- Developer review, then commit.

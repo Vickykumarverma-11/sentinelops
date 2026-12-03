@@ -62,6 +62,33 @@ class MetricRegistry:
 
         self._definitions[key] = definition
 
+    def register_many(self, definitions: list[MetricDefinition]) -> None:
+        """Register multiple definitions atomically."""
+
+        if self._sealed:
+            raise MetricRegistrySealedError("Cannot register metrics after registry is sealed")
+
+        if not isinstance(definitions, list):
+            raise TypeError("definitions must be a list")
+
+        staged: dict[tuple[str, str], MetricDefinition] = {}
+
+        for definition in definitions:
+            if not isinstance(definition, MetricDefinition):
+                raise TypeError("Every definition must be a MetricDefinition")
+
+            key = (definition.service_id, definition.name)
+
+            if key in self._definitions or key in staged:
+                raise DuplicateMetricError(*key)
+
+            staged[key] = definition
+
+        self._definitions = {
+            **self._definitions,
+            **staged,
+        }
+
     def get(self, service_id: str, metric_name: str) -> MetricDefinition:
         key = (service_id, metric_name)
 
@@ -84,6 +111,18 @@ class MetricRegistry:
     def __len__(self) -> int:
         return len(self._definitions)
 
+    def definitions_for_service(
+        self,
+        service_id: str,
+    ) -> tuple[MetricDefinition, ...]:
+        """Return registered metric definitions for a service."""
+
+        return tuple(
+            definition
+            for (registered_service_id, _), definition in sorted(self._definitions.items())
+            if registered_service_id == service_id
+        )
+
     def validate_snapshot(self, snapshot: MetricSnapshot) -> None:
         """Validate a metric snapshot against registered definitions."""
 
@@ -104,7 +143,31 @@ class MetricRegistry:
 
         if not isinstance(metrics, Mapping):
             raise MetricValueValidationError("metrics must be a dictionary")
+        expected_definitions = self.definitions_for_service(service_id)
 
+        if not expected_definitions:
+            for metric_name in metrics:
+                self.get(service_id, metric_name)
+
+            raise MetricValueValidationError(
+                f"No metrics are registered for service '{service_id}'"
+            )
+
+        expected_names = {definition.name for definition in expected_definitions}
+        actual_names = set(metrics)
+
+        missing = expected_names - actual_names
+        unexpected = actual_names - expected_names
+
+        if missing:
+            raise MetricValueValidationError(
+                f"Missing metrics for service '{service_id}': {sorted(missing)}"
+            )
+
+        if unexpected:
+            raise MetricValueValidationError(
+                f"Unexpected metrics for service '{service_id}': {sorted(unexpected)}"
+            )
         for metric_name, value in metrics.items():
             definition = self.get(service_id, metric_name)
 

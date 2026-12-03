@@ -762,3 +762,145 @@ no benchmark run, no commit.
 
 ### Reliability
 All fixtures are validated before batch registration. Invalid fixtures or duplicate IDs do not partially modify the registry.
+
+---
+
+## 2026-12-04 — Deterministic simulation metric generation
+
+Developer-approved plan (decisions 1–4). Starting state: 688 passed; `ruff check`
+passed; `ruff format --check` reported **4 files would be reformatted**
+(`metrics/loader.py`, `metrics/registry.py`, `scenarios/loader.py`,
+`tests/test_metric_definition_loader.py`).
+
+### Preparatory changes
+
+- **Formatting (decision 4):** `ruff format` on the four files above. Layout
+  only. `scenarios/loader.py` then matched the committed version, so it no
+  longer appears as modified.
+- **Cache service ID (decision 2):** the metric definitions used `service_id`
+  `redis`, but the approved topology (ADR-004, `conftest.py`) uses
+  `redis-cache`. All `redis` references were inspected first. Changed: the 4
+  redis entries in **both** `metric_definitions.json` copies, and
+  `tests/test_metric_registry.py` lines 77 and 433 (`service_id="redis"`).
+  Not changed: `test_log_event.py` (`"dependency": "redis"` is a free-text
+  attribute value in mutation tests, not a service-ID contract) and the
+  `redis-outage-01` scenario IDs in tests.
+
+### `metric_definitions.json` copies (investigated, both kept)
+
+| Copy | Git | Used by |
+|---|---|---|
+| `backend/src/sentinelops/simulation/metrics/metric_definitions.json` | untracked | `tests/test_metric_definition_loader.py::test_loads_all_configured_metric_definitions`, and the new baseline/generator tests |
+| `simulation/metrics/metric_definitions.json` (top level) | untracked | nothing |
+
+Both parse to identical JSON (`json.load` equality: `True`), before and after
+the rename. They differ only in indentation (4 vs 2 spaces). ADR-001 puts data
+in the top-level `simulation/`; the code reads the package copy. **No canonical
+copy chosen** — pending developer decision.
+
+### `simulation/metrics/baseline.py` (new)
+
+- `HealthyBaseline`: frozen, `extra="forbid"`. `profile` (strict str,
+  `^[a-z][a-z0-9-]*$`, ≤ 64) and `service_metrics: Mapping[ServiceId, MetricValues]`.
+  - Inner mappings reuse `MetricValues` from `metrics/models.py` (rejects bool,
+    non-numeric, non-finite, negative; frozen as `MappingProxyType`).
+  - Outer mapping: non-empty, every service non-empty, sorted by service ID,
+    frozen as `MappingProxyType`; serialized as plain nested dicts.
+  - `metrics_for(service_id)` (raises `KeyError`) and
+    `validate_against(registry)` (calls `MetricRegistry.validate` per service).
+- `DEFAULT_HEALTHY_BASELINE` (profile `healthy-baseline-v1`) holds the approved
+  synthetic values (decision 1). Documented as synthetic assumptions, not
+  benchmarks. Contains no fault logic.
+
+### `simulation/metrics/effects.py` (new; decision 3: generic mechanism only)
+
+- `MetricEffect`: frozen; `service_id`, `metric_name`, `value` (int/float,
+  finite, ≥ 0, no bool/str/Decimal), `start_at`, optional `end_at` (UTC,
+  `end_at > start_at`). Active on the half-open interval `[start_at, end_at)`;
+  `end_at=None` means until the end of the window. No category, scenario or
+  root-cause field.
+- `validate_metric_effects(effects)`: tuple of `MetricEffect` only; overlapping
+  effects on the same `(service, metric)` raise
+  `OverlappingMetricEffectsError` (rejected, not resolved by order, so output
+  never depends on effect order). Adjacent intervals are allowed.
+- `apply_metric_effects(...)`: returns a new read-only mapping; input untouched.
+- **No database-exhaustion values, category parameters, propagation numbers or
+  onset configuration** were added.
+
+### `simulation/metrics/generator.py` (new)
+
+- `sampling_timestamps(start, end, interval=5 min)`: `start, start+i, ...` while
+  `<= end`. `end` is included only when on the grid; no irregular final
+  timestamp.
+- `generate_metric_snapshots(*, incident_id, window_start, window_end, topology,
+  registry, baseline, interval=DEFAULT_SAMPLING_INTERVAL, effects=())`:
+  keyword-only.
+  - Validation before generating: `IncidentId` and `UtcDatetime` via
+    `TypeAdapter` (existing contracts); `TypeError` for non-`ServiceTopology` /
+    `MetricRegistry` / `HealthyBaseline`; interval must be a positive
+    `timedelta` with no sub-second part; `start < end`.
+  - Services: `sorted(service.id for service in topology.services)`. Every
+    topology service needs a baseline (`MissingBaselineServiceError`) and
+    registered definitions (`MissingMetricDefinitionsError`), and its baseline
+    must pass `registry.validate`. Baseline services outside the topology are
+    ignored.
+  - Effects must target a topology service and one of its baseline metrics
+    (`UnknownEffectTargetError`) and overlap the window
+    (`EffectOutsideWindowError`).
+  - **ID limit:** count = `((end − start) // interval + 1) × services`, computed
+    arithmetically; > 9,999 raises `EvidenceIdExhaustedError` before any
+    snapshot is built.
+  - Order: timestamp, then service ID. One MET counter per incident:
+    `{incident_id}-MET-0001`, `-0002`, ... (not per service).
+  - Baseline values → `apply_metric_effects` (separate step) →
+    `MetricSnapshot(...)` → `registry.validate_snapshot()`.
+- Errors derive from `MetricGenerationError` (plain `Exception`, as with the
+  existing `MetricRegistryError` / `ScenarioRegistryError`). The two effect
+  target errors derive from `MetricEffectError`.
+- No clock, `random`, `uuid`, `secrets` or set iteration. Values are flat
+  (no noise), so the scenario seed is not used by metric generation.
+
+### GroundTruth boundary: `ScenarioDefinition.fault_category`
+
+- `ScenarioDefinition` carries the answer (`fault_category`) and other labels
+  (`scenario_id`, `name`, `description`). Nothing outside
+  `sentinelops.simulation` imports it today (searched; `diagnostics/` and
+  `investigation/` don't exist yet).
+- Mitigation without changing the model: the generator, baseline and effects
+  never receive or import scenario types. Only observable inputs go in, and
+  mapping a category to effects is left to future simulation-side
+  configuration. Enforced by tests (signature, AST import scan, serialized
+  output scan).
+- Not yet enforced: the repository-wide T1 import-boundary test.
+
+### Unresolved — for separate architecture decisions (not reconciled here)
+
+1. **`MetricSnapshot` location.** It lives in `sentinelops.simulation.metrics.models`.
+   Diagnostic tools will need it, but DOMAIN_MODEL §2.2 / T1 forbid
+   `diagnostics` from importing `simulation`. §5.6 places it in `domain/`. Not
+   moved (developer constraint).
+2. **Metric names vs DOMAIN_MODEL §5.6.** Implemented: `request_rate`,
+   `error_rate`, `p95_latency_ms`, `payment_failure_rate`,
+   `connection_utilisation`, `active_connections`, `pool_timeout_count`,
+   `query_latency_ms`, `availability`, `hit_rate`, `latency_ms`,
+   `fallback_request_rate`. Spec: `request_rate_rps`, `latency_p50_ms`,
+   `latency_p99_ms`, `db_connections_active`, `db_connections_max`,
+   `db_connection_wait_ms`, `db_connection_utilisation`, `db_queries_per_s`,
+   `cache_hit_ratio`, `cache_connection_errors_per_s`,
+   `cache_fallback_requests_per_s`, CPU/memory, etc. The spec's latency is p50/p99,
+   while the code uses p95.
+3. **Schema vs ADR-008 (Proposed).** The spec has `values: Mapping[MetricName, float]`
+   with an enum key and kind-based applicability. The code has
+   `metrics: Mapping[str, int | float]` with per-service definitions in a JSON
+   registry.
+4. **Fallback metric owner.** The spec puts `cache_fallback_requests_per_s` on
+   the *calling* application services. The code has `fallback_request_rate`
+   on `redis-cache`.
+5. **`db_connections_max` absent.** The spec rule "utilisation = active / max"
+   (R12, 1e-9) can't be checked. The baseline's 0.35 / 35 are only consistent
+   with an implied max of 100.
+6. **Canonical `metric_definitions.json` copy** (see above).
+7. Per-category fault parameters and onset (decision 3: separate milestone).
+
+**Not done:** no commit, no push, no changes to domain models, ADRs or
+`DOMAIN_MODEL.md`.

@@ -49,6 +49,7 @@ class MetricDefinition(BaseModel):
     name: StrictStr = Field(min_length=1, max_length=100)
     service_id: ServiceId
     value_type: MetricValueType
+    unit: StrictStr = Field(min_length=1, max_length=50)
     minimum: MetricBound | None = None
     maximum: MetricBound | None = None
 

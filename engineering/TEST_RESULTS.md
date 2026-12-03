@@ -376,3 +376,59 @@ Previous results above are unchanged.
 ### Atomic Loading Regression Coverage
 - Invalid fixture does not partially register scenarios.
 - Duplicate fixture does not partially register scenarios.
+
+---
+
+## 2026-12-04 — Deterministic simulation metric generation
+
+Commands run from `backend/` (`../.venv/bin/...`), plus `git diff --check` from
+the repository root. Environment: Python 3.13.18, pydantic 2.14.4. Previous
+results above are unchanged.
+
+**Baseline before changes:**
+
+| Command | Result |
+|---|---|
+| `pytest -q` | 688 passed in 0.22s |
+| `ruff check .` | All checks passed! |
+| `ruff format --check .` | **4 files would be reformatted**, 44 files already formatted |
+
+**After `ruff format` on the 4 files and the `redis` → `redis-cache` rename:**
+`pytest -q` 688 passed in 0.28s.
+
+**New test files (targeted runs):**
+
+| File | Result |
+|---|---|
+| `tests/test_metric_baseline.py` | 39 passed in 0.02s |
+| `tests/test_metric_effects.py` | 43 passed in 0.02s |
+| `tests/test_metric_generator.py` | 81 passed in 0.45s (includes 3 subprocess runs with `PYTHONHASHSEED` 0, 1, 12345) |
+
+**Mutation check (manual, not in the suite).** Each change was made to
+`generator.py`, run against `test_metric_generator.py`, then reverted. The file
+was restored (verified with `diff`).
+
+| Mutation | Result |
+|---|---|
+| Service-major instead of timestamp-major order | 2 failed |
+| ID limit off by one (`> 9999 + 1`) | 2 failed |
+| Force an irregular final `window_end` timestamp | 2 failed |
+| Skip the effect-outside-window check | 2 failed |
+| Services not sorted | 4 failed |
+
+**First lint run:** `ruff check .` found 3 issues in `test_metric_generator.py`
+(unused `hashlib` import, 2 × B905 `zip()` without `strict=`). Fixed with
+`itertools.pairwise`, `zip(..., strict=True)`, and import sorting
+(`ruff check --fix`, I001).
+
+**Final run (latest verified result):**
+
+| Command | Result |
+|---|---|
+| `pytest -q` | **851 passed in 0.72s** |
+| `pytest -q tests/test_metric_registry.py tests/test_metric_definition_loader.py tests/test_evidence_mutation_safety.py` | 70 passed in 0.05s |
+| `ruff check .` | All checks passed! |
+| `ruff format --check .` | **54 files already formatted** |
+| `git diff --check` (repo root) | no output, exit 0. New untracked files scanned separately for trailing whitespace: 0 matches. |
+
+Total 851 = 688 + 39 + 43 + 81.

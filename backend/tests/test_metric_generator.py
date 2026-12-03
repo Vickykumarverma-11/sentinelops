@@ -1,0 +1,728 @@
+"""Tests for deterministic MetricSnapshot generation (simulation/metrics/generator.py)."""
+
+import ast
+import inspect
+import os
+import subprocess
+import sys
+import typing
+from datetime import UTC, datetime, timedelta, timezone
+from itertools import pairwise
+from pathlib import Path
+from types import MappingProxyType
+
+import pytest
+from pydantic import ValidationError
+
+from sentinelops.domain.enums import ServiceKind
+from sentinelops.domain.identifiers import generate_incident_id
+from sentinelops.domain.service import Service
+from sentinelops.domain.topology import ServiceTopology
+from sentinelops.simulation.metrics import baseline as baseline_module
+from sentinelops.simulation.metrics import effects as effects_module
+from sentinelops.simulation.metrics import generator as generator_module
+from sentinelops.simulation.metrics.baseline import DEFAULT_HEALTHY_BASELINE, HealthyBaseline
+from sentinelops.simulation.metrics.definitions import MetricDefinition, MetricValueType
+from sentinelops.simulation.metrics.effects import MetricEffect, OverlappingMetricEffectsError
+from sentinelops.simulation.metrics.generator import (
+    DEFAULT_SAMPLING_INTERVAL,
+    MAX_EVIDENCE_SEQUENCE,
+    EffectOutsideWindowError,
+    EvidenceIdExhaustedError,
+    InvalidSamplingIntervalError,
+    InvalidSamplingWindowError,
+    MissingBaselineServiceError,
+    MissingMetricDefinitionsError,
+    UnknownEffectTargetError,
+    generate_metric_snapshots,
+    sampling_timestamps,
+)
+from sentinelops.simulation.metrics.loader import load_metric_definitions
+from sentinelops.simulation.metrics.models import MetricSnapshot
+from sentinelops.simulation.metrics.registry import MetricRegistry, MetricValueValidationError
+from sentinelops.simulation.scenarios.models import FaultCategory, ScenarioDefinition
+
+BACKEND_DIR = Path(__file__).parents[1]
+DEFINITIONS_PATH = BACKEND_DIR / "src/sentinelops/simulation/metrics/metric_definitions.json"
+SCENARIO_FIXTURE = (
+    BACKEND_DIR.parent / "simulation/scenarios/database_connection_exhaustion/scenario.json"
+)
+
+INCIDENT_ID = "INC-A1B2C3"
+START = datetime(2026, 12, 3, 10, 0, tzinfo=UTC)
+END = datetime(2026, 12, 3, 12, 0, tzinfo=UTC)
+
+# Approved topology service IDs, sorted (written literally, not derived).
+SORTED_SERVICE_IDS = (
+    "database",
+    "inventory-service",
+    "order-service",
+    "payment-service",
+    "redis-cache",
+)
+
+
+@pytest.fixture
+def registry() -> MetricRegistry:
+    registry = MetricRegistry()
+    load_metric_definitions(DEFINITIONS_PATH, registry)
+    return registry
+
+
+@pytest.fixture
+def generate(topology, registry):
+    """Call the generator with valid defaults; keyword overrides replace them."""
+
+    def _generate(**overrides: object) -> tuple[MetricSnapshot, ...]:
+        arguments: dict[str, object] = {
+            "incident_id": INCIDENT_ID,
+            "window_start": START,
+            "window_end": END,
+            "topology": topology,
+            "registry": registry,
+            "baseline": DEFAULT_HEALTHY_BASELINE,
+        }
+        arguments.update(overrides)
+        return generate_metric_snapshots(**arguments)
+
+    return _generate
+
+
+def _single_service_topology(service_id: str = "database") -> ServiceTopology:
+    return ServiceTopology(
+        services=(Service(id=service_id, display_name="Only", kind=ServiceKind.DATABASE),),
+        dependencies=(),
+    )
+
+
+# --- Sampling timestamps ----------------------------------------------------------
+
+
+def test_default_interval_is_five_minutes():
+    assert DEFAULT_SAMPLING_INTERVAL == timedelta(minutes=5)
+
+
+def test_aligned_window_includes_start_and_end():
+    timestamps = sampling_timestamps(START, END)
+
+    assert len(timestamps) == 25
+    assert timestamps[0] == START
+    assert timestamps[-1] == END
+
+
+def test_timestamps_are_evenly_spaced():
+    timestamps = sampling_timestamps(START, END)
+
+    assert all(b - a == timedelta(minutes=5) for a, b in pairwise(timestamps))
+
+
+def test_unaligned_window_end_is_not_forced():
+    timestamps = sampling_timestamps(START, START + timedelta(minutes=12))
+
+    assert timestamps == (
+        START,
+        START + timedelta(minutes=5),
+        START + timedelta(minutes=10),
+    )
+
+
+def test_window_shorter_than_interval_has_only_start():
+    assert sampling_timestamps(START, START + timedelta(minutes=4)) == (START,)
+
+
+def test_window_equal_to_interval_has_two_timestamps():
+    assert sampling_timestamps(START, START + timedelta(minutes=5)) == (
+        START,
+        START + timedelta(minutes=5),
+    )
+
+
+def test_custom_interval():
+    timestamps = sampling_timestamps(START, END, timedelta(minutes=30))
+
+    assert timestamps == tuple(START + timedelta(minutes=30 * i) for i in range(5))
+
+
+def test_timestamps_are_utc():
+    assert all(ts.tzinfo is UTC for ts in sampling_timestamps(START, END))
+
+
+def test_zero_offset_timezone_is_normalised_to_utc():
+    start = START.replace(tzinfo=timezone(timedelta(0)))
+
+    assert sampling_timestamps(start, END)[0].tzinfo is UTC
+
+
+# --- Invalid intervals and windows ------------------------------------------------
+
+
+@pytest.mark.parametrize(
+    "interval",
+    [
+        pytest.param(timedelta(0), id="zero"),
+        pytest.param(timedelta(minutes=-5), id="negative"),
+        pytest.param(timedelta(seconds=1, microseconds=500), id="sub-second-part"),
+        pytest.param(timedelta(milliseconds=500), id="below-one-second"),
+    ],
+)
+def test_invalid_interval_is_rejected(interval, generate):
+    with pytest.raises(InvalidSamplingIntervalError):
+        sampling_timestamps(START, END, interval)
+
+    with pytest.raises(InvalidSamplingIntervalError):
+        generate(interval=interval)
+
+
+@pytest.mark.parametrize("interval", [300, 300.0, "PT5M", None, True])
+def test_non_timedelta_interval_is_rejected(interval, generate):
+    with pytest.raises(TypeError):
+        sampling_timestamps(START, END, interval)
+
+    with pytest.raises(TypeError):
+        generate(interval=interval)
+
+
+@pytest.mark.parametrize(
+    "start,end",
+    [
+        pytest.param(START, START, id="empty"),
+        pytest.param(END, START, id="reversed"),
+    ],
+)
+def test_empty_or_reversed_window_is_rejected(start, end, generate):
+    with pytest.raises(InvalidSamplingWindowError):
+        sampling_timestamps(start, end)
+
+    with pytest.raises(InvalidSamplingWindowError):
+        generate(window_start=start, window_end=end)
+
+
+@pytest.mark.parametrize(
+    "field,value",
+    [
+        pytest.param("window_start", datetime(2026, 12, 3, 10, 0), id="naive-start"),
+        pytest.param("window_end", datetime(2026, 12, 3, 12, 0), id="naive-end"),
+        pytest.param(
+            "window_start",
+            datetime(2026, 12, 3, 10, 0, tzinfo=timezone(timedelta(hours=5, minutes=30))),
+            id="offset-start",
+        ),
+        pytest.param("window_start", "2026-12-03T10:00:00Z", id="string-start"),
+        pytest.param("window_end", 1_764_756_000, id="int-end"),
+    ],
+)
+def test_non_utc_window_is_rejected(field, value, generate):
+    with pytest.raises(ValidationError):
+        generate(**{field: value})
+
+
+# --- Invalid inputs ---------------------------------------------------------------
+
+
+@pytest.mark.parametrize(
+    "incident_id",
+    ["INC-a1b2c3", "INC-A1B2C", "A1B2C3", "INC-A1B2C3-MET-0001", b"INC-A1B2C3", 123, None],
+)
+def test_invalid_incident_id_is_rejected(incident_id, generate):
+    with pytest.raises(ValidationError):
+        generate(incident_id=incident_id)
+
+
+@pytest.mark.parametrize(
+    "field,value",
+    [
+        pytest.param("topology", {"services": ()}, id="topology-dict"),
+        pytest.param("registry", {}, id="registry-dict"),
+        pytest.param("baseline", {"database": {}}, id="baseline-dict"),
+    ],
+)
+def test_wrong_input_types_are_rejected(field, value, generate):
+    with pytest.raises(TypeError):
+        generate(**{field: value})
+
+
+def test_arguments_are_keyword_only(topology, registry):
+    with pytest.raises(TypeError):
+        generate_metric_snapshots(  # type: ignore[misc]
+            INCIDENT_ID, START, END, topology, registry, DEFAULT_HEALTHY_BASELINE
+        )
+
+
+# --- Ordering, IDs and coverage ---------------------------------------------------
+
+
+def test_snapshot_count_is_timestamps_times_services(generate):
+    assert len(generate()) == 25 * 5
+
+
+def test_snapshots_are_ordered_by_timestamp_then_service(generate):
+    snapshots = generate()
+    keys = [(s.timestamp, s.service_id) for s in snapshots]
+
+    assert keys == sorted(keys)
+    assert tuple(s.service_id for s in snapshots[:5]) == SORTED_SERVICE_IDS
+
+
+def test_each_service_and_timestamp_appears_exactly_once(generate):
+    snapshots = generate()
+    pairs = [(s.timestamp, s.service_id) for s in snapshots]
+    expected = {(ts, sid) for ts in sampling_timestamps(START, END) for sid in SORTED_SERVICE_IDS}
+
+    assert len(pairs) == len(set(pairs))
+    assert set(pairs) == expected
+
+
+def test_ids_use_one_sequential_counter_per_incident(generate):
+    snapshots = generate()
+
+    assert [s.id for s in snapshots] == [
+        f"{INCIDENT_ID}-MET-{n:04d}" for n in range(1, len(snapshots) + 1)
+    ]
+
+
+def test_counter_does_not_restart_per_service(generate):
+    database_ids = [s.id for s in generate() if s.service_id == "database"]
+
+    assert database_ids[:3] == [
+        f"{INCIDENT_ID}-MET-0001",
+        f"{INCIDENT_ID}-MET-0006",
+        f"{INCIDENT_ID}-MET-0011",
+    ]
+
+
+def test_snapshots_belong_to_the_incident(generate):
+    assert all(s.incident_id == INCIDENT_ID for s in generate())
+
+
+def test_topology_input_order_does_not_change_output(generate, topology):
+    reversed_topology = ServiceTopology(
+        services=topology.services[::-1], dependencies=topology.dependencies[::-1]
+    )
+
+    assert generate(topology=reversed_topology) == generate()
+
+
+def test_healthy_snapshots_equal_baseline(generate):
+    for snapshot in generate():
+        assert dict(snapshot.metrics) == dict(
+            DEFAULT_HEALTHY_BASELINE.metrics_for(snapshot.service_id)
+        )
+
+
+def test_snapshots_are_immutable_evidence(generate):
+    snapshot = generate()[0]
+
+    assert isinstance(snapshot.metrics, MappingProxyType)
+    assert snapshot.metrics is not DEFAULT_HEALTHY_BASELINE.metrics_for(snapshot.service_id)
+
+    with pytest.raises(TypeError):
+        snapshot.metrics["active_connections"] = 0  # type: ignore[index]
+
+
+def test_every_snapshot_is_valid_against_registry(generate, registry):
+    for snapshot in generate():
+        registry.validate_snapshot(snapshot)
+
+
+def test_smaller_topology_uses_only_its_services(generate, registry):
+    snapshots = generate(topology=_single_service_topology())
+
+    assert {s.service_id for s in snapshots} == {"database"}
+    assert len(snapshots) == 25
+
+
+# --- Unknown / missing services and definitions -----------------------------------
+
+
+def test_topology_service_without_baseline_is_rejected(generate):
+    baseline = HealthyBaseline(
+        profile="partial",
+        service_metrics={
+            k: v for k, v in DEFAULT_HEALTHY_BASELINE.service_metrics.items() if k != "database"
+        },
+    )
+
+    with pytest.raises(MissingBaselineServiceError, match="'database'"):
+        generate(baseline=baseline)
+
+
+def test_topology_service_without_definitions_is_rejected(generate):
+    registry = MetricRegistry()
+    registry.register(
+        MetricDefinition(
+            name="active_connections",
+            service_id="order-service",
+            value_type=MetricValueType.INTEGER,
+            unit="connections",
+        )
+    )
+
+    with pytest.raises(MissingMetricDefinitionsError, match="'database'"):
+        generate(registry=registry)
+
+
+def test_unknown_topology_service_is_rejected(generate):
+    with pytest.raises(MissingBaselineServiceError, match="'search-service'"):
+        generate(topology=_single_service_topology("search-service"))
+
+
+def test_baseline_incompatible_with_registry_is_rejected(generate):
+    metrics = {k: dict(v) for k, v in DEFAULT_HEALTHY_BASELINE.service_metrics.items()}
+    del metrics["database"]["query_latency_ms"]
+
+    with pytest.raises(MetricValueValidationError, match="Missing metrics"):
+        generate(baseline=HealthyBaseline(profile="broken", service_metrics=metrics))
+
+
+# --- Evidence ID limit ------------------------------------------------------------
+
+
+def test_max_evidence_sequence_is_9999():
+    assert MAX_EVIDENCE_SEQUENCE == 9999
+
+
+def test_exactly_9999_snapshots_are_allowed(generate):
+    snapshots = generate(
+        topology=_single_service_topology(),
+        window_end=START + timedelta(seconds=9998),
+        interval=timedelta(seconds=1),
+    )
+
+    assert len(snapshots) == 9999
+    assert snapshots[-1].id == f"{INCIDENT_ID}-MET-9999"
+
+
+def test_10000_snapshots_are_rejected(generate):
+    with pytest.raises(EvidenceIdExhaustedError, match="10000"):
+        generate(
+            topology=_single_service_topology(),
+            window_end=START + timedelta(seconds=9999),
+            interval=timedelta(seconds=1),
+        )
+
+
+def test_limit_counts_all_services(generate):
+    # 2000 timestamps x 5 services = 10000 IDs.
+    with pytest.raises(EvidenceIdExhaustedError, match="10000"):
+        generate(window_end=START + timedelta(seconds=1999), interval=timedelta(seconds=1))
+
+
+def test_limit_is_checked_before_building_snapshots(generate, monkeypatch):
+    def fail(*args: object, **kwargs: object) -> None:
+        raise AssertionError("a snapshot was built")
+
+    monkeypatch.setattr(generator_module, "MetricSnapshot", fail)
+
+    with pytest.raises(EvidenceIdExhaustedError):
+        generate(window_end=START + timedelta(days=365), interval=timedelta(seconds=1))
+
+
+# --- Reproducibility --------------------------------------------------------------
+
+
+def test_repeated_runs_are_identical(generate):
+    first = generate()
+    second = generate()
+
+    assert first == second
+    assert [s.model_dump_json() for s in first] == [s.model_dump_json() for s in second]
+
+
+def test_different_incidents_differ_only_in_ids(generate):
+    other = generate(incident_id="INC-FFFFFF")
+
+    assert [s.id.removeprefix("INC-FFFFFF") for s in other] == [
+        s.id.removeprefix(INCIDENT_ID) for s in generate()
+    ]
+
+
+_SUBPROCESS_SCRIPT = """
+import hashlib
+from datetime import UTC, datetime
+from pathlib import Path
+
+from sentinelops.domain.dependency import Dependency
+from sentinelops.domain.service import Service
+from sentinelops.domain.topology import ServiceTopology
+from sentinelops.simulation.metrics.baseline import DEFAULT_HEALTHY_BASELINE
+from sentinelops.simulation.metrics.effects import MetricEffect
+from sentinelops.simulation.metrics.generator import generate_metric_snapshots
+from sentinelops.simulation.metrics.loader import load_metric_definitions
+from sentinelops.simulation.metrics.registry import MetricRegistry
+
+registry = MetricRegistry()
+load_metric_definitions(Path({definitions!r}), registry)
+services = tuple(
+    Service(id=i, display_name=i, kind=k)
+    for i, k in [
+        ("order-service", "application"),
+        ("payment-service", "application"),
+        ("inventory-service", "application"),
+        ("database", "database"),
+        ("redis-cache", "cache"),
+    ]
+)
+topology = ServiceTopology(
+    services=services,
+    dependencies=(
+        Dependency(source_id="order-service", target_id="database",
+                   kind="database", criticality="hard"),
+    ),
+)
+start = datetime(2026, 12, 3, 10, 0, tzinfo=UTC)
+end = datetime(2026, 12, 3, 12, 0, tzinfo=UTC)
+effects = (
+    MetricEffect(service_id="database", metric_name="active_connections", value=90,
+                 start_at=datetime(2026, 12, 3, 10, 30, tzinfo=UTC)),
+)
+snapshots = generate_metric_snapshots(
+    incident_id="INC-A1B2C3", window_start=start, window_end=end, topology=topology,
+    registry=registry, baseline=DEFAULT_HEALTHY_BASELINE, effects=effects,
+)
+payload = "\\n".join(s.model_dump_json() for s in snapshots).encode()
+print(hashlib.sha256(payload).hexdigest())
+"""
+
+
+def _run_with_hash_seed(hash_seed: str) -> str:
+    env = {**os.environ, "PYTHONHASHSEED": hash_seed}
+    env["PYTHONPATH"] = os.pathsep.join(
+        filter(None, [str(BACKEND_DIR / "src"), env.get("PYTHONPATH")])
+    )
+    result = subprocess.run(
+        [sys.executable, "-c", _SUBPROCESS_SCRIPT.format(definitions=str(DEFINITIONS_PATH))],
+        env=env,
+        capture_output=True,
+        text=True,
+        check=True,
+    )
+    return result.stdout.strip()
+
+
+def test_output_is_identical_across_hash_seeds():
+    digests = {_run_with_hash_seed(seed) for seed in ("0", "1", "12345")}
+
+    assert len(digests) == 1
+    assert len(digests.pop()) == 64
+
+
+# --- Fault effects ----------------------------------------------------------------
+
+
+def _db_effect(**overrides: object) -> MetricEffect:
+    data: dict[str, object] = {
+        "service_id": "database",
+        "metric_name": "active_connections",
+        "value": 90,
+        "start_at": START + timedelta(minutes=30),
+        "end_at": START + timedelta(minutes=60),
+    }
+    data.update(overrides)
+    return MetricEffect(**data)
+
+
+def test_effect_applies_only_inside_its_interval(generate):
+    snapshots = generate(effects=(_db_effect(),))
+    database = {
+        s.timestamp: s.metrics["active_connections"]
+        for s in snapshots
+        if s.service_id == "database"
+    }
+
+    assert database[START + timedelta(minutes=25)] == 35
+    assert database[START + timedelta(minutes=30)] == 90
+    assert database[START + timedelta(minutes=55)] == 90
+    assert database[START + timedelta(minutes=60)] == 35
+
+
+def test_effect_changes_only_its_target_metric(generate):
+    healthy = generate()
+    affected = generate(effects=(_db_effect(),))
+
+    differing = [
+        (h.service_id, name)
+        for h, a in zip(healthy, affected, strict=True)
+        for name in h.metrics
+        if h.metrics[name] != a.metrics[name]
+    ]
+
+    assert set(differing) == {("database", "active_connections")}
+    assert len(differing) == 6  # 10:30, 10:35, ..., 10:55
+    assert [h.id for h in healthy] == [a.id for a in affected]
+
+
+def test_effects_do_not_change_the_baseline(generate):
+    generate(effects=(_db_effect(),))
+
+    assert DEFAULT_HEALTHY_BASELINE.metrics_for("database")["active_connections"] == 35
+
+
+def test_effect_order_does_not_change_output(generate):
+    effects = (
+        _db_effect(),
+        _db_effect(metric_name="pool_timeout_count", value=12),
+        _db_effect(service_id="order-service", metric_name="error_rate", value=0.4),
+    )
+
+    assert generate(effects=effects) == generate(effects=effects[::-1])
+
+
+def test_effect_starting_before_window_is_active_from_window_start(generate):
+    snapshots = generate(effects=(_db_effect(start_at=START - timedelta(hours=1), end_at=None),))
+
+    assert all(
+        s.metrics["active_connections"] == 90 for s in snapshots if s.service_id == "database"
+    )
+
+
+def test_effect_value_is_validated_by_registry(generate):
+    with pytest.raises(MetricValueValidationError, match="exceeds its maximum"):
+        generate(effects=(_db_effect(metric_name="connection_utilisation", value=1.5),))
+
+
+def test_float_effect_on_integer_metric_is_rejected(generate):
+    with pytest.raises(MetricValueValidationError, match="must be an integer"):
+        generate(effects=(_db_effect(value=90.0),))
+
+
+def test_effect_on_service_outside_topology_is_rejected(generate):
+    with pytest.raises(UnknownEffectTargetError, match="search-service"):
+        generate(effects=(_db_effect(service_id="search-service"),))
+
+
+def test_effect_on_unknown_metric_is_rejected(generate):
+    with pytest.raises(UnknownEffectTargetError, match="unknown_metric"):
+        generate(effects=(_db_effect(metric_name="unknown_metric"),))
+
+
+@pytest.mark.parametrize(
+    "start_at,end_at",
+    [
+        pytest.param(END + timedelta(seconds=1), None, id="starts-after-window"),
+        pytest.param(START - timedelta(hours=1), START, id="ends-at-window-start"),
+    ],
+)
+def test_effect_outside_window_is_rejected(start_at, end_at, generate):
+    with pytest.raises(EffectOutsideWindowError):
+        generate(effects=(_db_effect(start_at=start_at, end_at=end_at),))
+
+
+def test_overlapping_effects_are_rejected(generate):
+    with pytest.raises(OverlappingMetricEffectsError):
+        generate(effects=(_db_effect(), _db_effect(value=50, end_at=None)))
+
+
+def test_effects_must_be_a_tuple(generate):
+    with pytest.raises(TypeError):
+        generate(effects=[_db_effect()])
+
+
+# --- Determinism and GroundTruth boundary (static) --------------------------------
+
+_METRIC_GENERATION_MODULES = (baseline_module, effects_module, generator_module)
+
+_FORBIDDEN_CALLS = {
+    ("datetime", "now"),
+    ("datetime", "utcnow"),
+    ("datetime", "today"),
+    ("date", "today"),
+    ("time", "time"),
+    ("uuid", "uuid4"),
+    ("uuid", "uuid1"),
+    ("os", "urandom"),
+}
+
+
+def _module_tree(module: object) -> ast.Module:
+    return ast.parse(Path(inspect.getfile(module)).read_text(encoding="utf-8"))
+
+
+@pytest.mark.parametrize("module", _METRIC_GENERATION_MODULES, ids=lambda m: m.__name__)
+def test_no_clock_randomness_or_uuid_in_metric_generation(module):
+    for node in ast.walk(_module_tree(module)):
+        if isinstance(node, ast.Import | ast.ImportFrom):
+            names = [alias.name for alias in node.names]
+            module_name = getattr(node, "module", None) or ""
+            assert "random" not in names and module_name != "random"
+            assert "secrets" not in names and module_name != "secrets"
+
+        if isinstance(node, ast.Attribute) and isinstance(node.value, ast.Name):
+            assert (node.value.id, node.attr) not in _FORBIDDEN_CALLS
+
+
+@pytest.mark.parametrize("module", _METRIC_GENERATION_MODULES, ids=lambda m: m.__name__)
+def test_metric_generation_does_not_import_scenarios(module):
+    for node in ast.walk(_module_tree(module)):
+        if isinstance(node, ast.ImportFrom):
+            assert not (node.module or "").startswith("sentinelops.simulation.scenarios")
+
+        if isinstance(node, ast.Import):
+            assert not any(
+                alias.name.startswith("sentinelops.simulation.scenarios") for alias in node.names
+            )
+
+
+def test_generator_signature_takes_only_observable_inputs():
+    hints = typing.get_type_hints(generate_metric_snapshots)
+    parameters = set(inspect.signature(generate_metric_snapshots).parameters)
+
+    assert parameters == {
+        "incident_id",
+        "window_start",
+        "window_end",
+        "topology",
+        "registry",
+        "baseline",
+        "interval",
+        "effects",
+    }
+    assert not any(
+        hidden in repr(hint)
+        for hint in hints.values()
+        for hidden in ("ScenarioDefinition", "FaultCategory", "GroundTruth", "Any")
+    )
+
+
+# --- No label leakage at runtime --------------------------------------------------
+
+
+def test_generated_evidence_contains_no_scenario_labels(topology, registry):
+    scenario = ScenarioDefinition.model_validate_json(SCENARIO_FIXTURE.read_text(encoding="utf-8"))
+    effects = (
+        MetricEffect(
+            service_id="database",
+            metric_name="active_connections",
+            value=99,
+            start_at=scenario.window_start + timedelta(minutes=30),
+        ),
+    )
+
+    # How a simulation-side caller passes observable data only.
+    snapshots = generate_metric_snapshots(
+        incident_id=generate_incident_id(scenario.scenario_id, scenario.seed),
+        window_start=scenario.window_start,
+        window_end=scenario.window_end,
+        topology=topology,
+        registry=registry,
+        baseline=DEFAULT_HEALTHY_BASELINE,
+        effects=effects,
+    )
+    serialized = "\n".join(s.model_dump_json() for s in snapshots)
+    labels = [
+        scenario.scenario_id,
+        scenario.name,
+        scenario.description,
+        *(category.value for category in FaultCategory),
+        "fault_category",
+        "scenario",
+    ]
+
+    assert snapshots
+    for label in labels:
+        assert label.lower() not in serialized.lower(), label
+
+
+def test_snapshot_schema_has_no_label_fields():
+    forbidden = {"scenario_id", "seed", "fault_category", "expected_outcome", "role"}
+
+    assert forbidden.isdisjoint(MetricSnapshot.model_fields)

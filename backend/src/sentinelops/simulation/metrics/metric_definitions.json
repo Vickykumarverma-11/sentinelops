@@ -1,0 +1,116 @@
+{
+    "version": 1,
+    "metrics": [
+        {
+            "name": "request_rate",
+            "service_id": "order-service",
+            "value_type": "number",
+            "minimum": 0,
+            "unit": "requests_per_second"
+        },
+        {
+            "name": "error_rate",
+            "service_id": "order-service",
+            "value_type": "number",
+            "minimum": 0,
+            "maximum": 1,
+            "unit": "ratio"
+        },
+        {
+            "name": "p95_latency_ms",
+            "service_id": "order-service",
+            "value_type": "number",
+            "minimum": 0,
+            "unit": "milliseconds"
+        },
+        {
+            "name": "payment_failure_rate",
+            "service_id": "payment-service",
+            "value_type": "number",
+            "minimum": 0,
+            "maximum": 1,
+            "unit": "ratio"
+        },
+        {
+            "name": "p95_latency_ms",
+            "service_id": "payment-service",
+            "value_type": "number",
+            "minimum": 0,
+            "unit": "milliseconds"
+        },
+        {
+            "name": "request_rate",
+            "service_id": "inventory-service",
+            "value_type": "number",
+            "minimum": 0,
+            "unit": "requests_per_second"
+        },
+        {
+            "name": "error_rate",
+            "service_id": "inventory-service",
+            "value_type": "number",
+            "minimum": 0,
+            "maximum": 1,
+            "unit": "ratio"
+        },
+        {
+            "name": "connection_utilisation",
+            "service_id": "database",
+            "value_type": "number",
+            "minimum": 0,
+            "maximum": 1,
+            "unit": "ratio"
+        },
+        {
+            "name": "active_connections",
+            "service_id": "database",
+            "value_type": "integer",
+            "minimum": 0,
+            "unit": "connections"
+        },
+        {
+            "name": "pool_timeout_count",
+            "service_id": "database",
+            "value_type": "integer",
+            "minimum": 0,
+            "unit": "count"
+        },
+        {
+            "name": "query_latency_ms",
+            "service_id": "database",
+            "value_type": "number",
+            "minimum": 0,
+            "unit": "milliseconds"
+        },
+        {
+            "name": "availability",
+            "service_id": "redis-cache",
+            "value_type": "number",
+            "minimum": 0,
+            "maximum": 1,
+            "unit": "ratio"
+        },
+        {
+            "name": "hit_rate",
+            "service_id": "redis-cache",
+            "value_type": "number",
+            "minimum": 0,
+            "maximum": 1,
+            "unit": "ratio"
+        },
+        {
+            "name": "latency_ms",
+            "service_id": "redis-cache",
+            "value_type": "number",
+            "minimum": 0,
+            "unit": "milliseconds"
+        },
+        {
+            "name": "fallback_request_rate",
+            "service_id": "redis-cache",
+            "value_type": "number",
+            "minimum": 0,
+            "unit": "requests_per_second"
+        }
+    ]
+}

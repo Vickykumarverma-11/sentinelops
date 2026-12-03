@@ -12,6 +12,7 @@ def test_valid_integer_metric_definition():
         name="pool_timeout_count",
         service_id="database",
         value_type=MetricValueType.INTEGER,
+        unit="count",
         minimum=0,
     )
 
@@ -23,6 +24,7 @@ def test_valid_number_metric_definition():
         name="connection_utilisation",
         service_id="database",
         value_type=MetricValueType.NUMBER,
+        unit="ratio",
         minimum=0,
         maximum=1,
     )
@@ -36,6 +38,7 @@ def test_empty_metric_name_is_rejected():
             name="",
             service_id="database",
             value_type=MetricValueType.NUMBER,
+            unit="count",
         )
 
 
@@ -45,6 +48,7 @@ def test_invalid_service_id_is_rejected():
             name="query_latency_ms",
             service_id="INVALID SERVICE",
             value_type=MetricValueType.NUMBER,
+            unit="milliseconds",
         )
 
 
@@ -55,6 +59,7 @@ def test_negative_bounds_are_rejected(field):
             name="query_latency_ms",
             service_id="database",
             value_type=MetricValueType.NUMBER,
+            unit="milliseconds",
             **{field: -1},
         )
 
@@ -65,6 +70,7 @@ def test_minimum_greater_than_maximum_is_rejected():
             name="connection_utilisation",
             service_id="database",
             value_type=MetricValueType.NUMBER,
+            unit="ratio",
             minimum=0.9,
             maximum=0.5,
         )
@@ -75,6 +81,7 @@ def test_equal_minimum_and_maximum_are_allowed():
         name="fixed_value",
         service_id="database",
         value_type=MetricValueType.NUMBER,
+        unit="count",
         minimum=1,
         maximum=1,
     )
@@ -88,6 +95,7 @@ def test_extra_fields_are_rejected():
             name="query_latency_ms",
             service_id="database",
             value_type=MetricValueType.NUMBER,
+            unit="milliseconds",
             unknown_field="unexpected",
         )
 
@@ -97,6 +105,7 @@ def test_metric_definition_is_immutable():
         name="query_latency_ms",
         service_id="database",
         value_type=MetricValueType.NUMBER,
+        unit="milliseconds",
     )
 
     with pytest.raises(ValidationError):
@@ -122,6 +131,7 @@ def test_invalid_numeric_bounds_are_rejected(field, value):
             name="connection_utilisation",
             service_id="database",
             value_type=MetricValueType.NUMBER,
+            unit="ratio",
             **{field: value},
         )
 
@@ -131,9 +141,41 @@ def test_integer_bounds_are_preserved():
         name="pool_timeout_count",
         service_id="database",
         value_type=MetricValueType.INTEGER,
+        unit="count",
         minimum=0,
         maximum=100,
     )
 
     assert definition.minimum == 0
     assert isinstance(definition.minimum, int)
+
+
+def test_unit_is_required():
+    with pytest.raises(ValidationError):
+        MetricDefinition(
+            name="request_rate",
+            service_id="order-service",
+            value_type=MetricValueType.NUMBER,
+        )
+
+
+def test_empty_unit_is_rejected():
+    with pytest.raises(ValidationError):
+        MetricDefinition(
+            name="request_rate",
+            service_id="order-service",
+            value_type=MetricValueType.NUMBER,
+            unit="",
+        )
+
+
+def test_unit_is_immutable():
+    definition = MetricDefinition(
+        name="request_rate",
+        service_id="order-service",
+        value_type=MetricValueType.NUMBER,
+        unit="requests_per_second",
+    )
+
+    with pytest.raises(ValidationError):
+        definition.unit = "count"
