@@ -1057,3 +1057,61 @@ ADRs, DOMAIN_MODEL.
    `simulation/metrics/models.py`. The ADR-013 context describes the
    pre-migration state, which is historically correct. Not edited in M2
    (developer constraint).
+
+---
+
+## 2026-12-04 — M3: domain MetricName and metric registry (ADR-013 migration)
+
+Additive. Starting state: 947 passed, T1 0 violations. No existing file changed.
+
+**Approved vocabulary** (ADR-013 table, DOMAIN_MODEL §5.6), 12 names:
+
+- **Unit, bounds and applicability all documented:** the 3 R1 metrics,
+  `db_connection_utilisation`, `db_queries_per_s` and
+  `cache_fallback_requests_per_s`.
+- **Applicability documented for one kind only;** unit, bounds and the other
+  kinds TBD:
+  - application: `error_rate`, `latency_p99_ms`;
+  - database: `db_connections_active`, `db_connections_max`, `db_connection_wait_ms`.
+- **Entirely TBD:** `request_rate_rps`, `latency_p50_ms`, `cache_hit_ratio`,
+  `cache_connection_errors_per_s`.
+
+Excluded: CPU and memory (D8), the four D4 metrics, `payment_failure_rate` (Q-M5).
+
+**New files:**
+
+- `domain/metric_name.py`: `MetricName(StrEnum)`, the 12 values in ADR-013
+  table order.
+- `domain/metric_registry.py`:
+  - **Naming:** named `MetricSpec` / `MetricSpecRegistry` so they don't share a
+    name with the simulation `MetricDefinition` / `MetricRegistry` before M6.
+  - **`Applicability`:** `applicable` / `not_applicable` / `tbd`. TBD is never
+    treated as "not applicable".
+  - **`MetricBounds`:** frozen; `minimum` / `maximum` are `float | None`. `None`
+    means documented as unbounded on that side. Finite only, `min ≤ max`, int
+    accepted and stored as float; bool, Decimal and str rejected.
+  - **`MetricSpec`:** frozen and hashable. Fields: `name: MetricName`,
+    `unit: str | None` (None = TBD, Q-M3), `bounds: MetricBounds | None`
+    (None = TBD), `application` / `database` / `cache: Applicability`, and
+    `requires_dependency_kind: DependencyKind | None` (D5; only valid when
+    application is applicable). Unit and bounds are **required** fields, so TBD
+    must be written explicitly as `None`.
+    `applicability_for(ServiceKind)` raises `TypeError` for anything else.
+  - **`MetricSpecRegistry`:** frozen; `specs` is a tuple sorted into
+    `MetricName` declaration order whatever the input order. Duplicates raise
+    `DuplicateMetricSpecError`. Methods:
+    - `get(name)` returns the spec. It raises `TypeError` for non-strings,
+      `UnknownMetricNameError` for a string that isn't a `MetricName` value, and
+      `MetricSpecNotFoundError` for a valid name the registry lacks.
+    - `names()`, `__contains__`, `__len__`.
+    - There is no register or mutate method.
+  - **Errors** derive from `MetricSpecRegistryError(DomainError)` and are not
+    `KeyError` or `ValueError`.
+  - **`METRIC_REGISTRY`:** the 12 approved specs, each commented with its
+    document reference.
+  - **Validity vs health:** bounds are validity bounds. There is no
+    healthy-range field (Q-M7).
+
+**Not changed:** `MetricSnapshot` (still `metrics: Mapping[str, int | float]`,
+empty accepted), the simulation registry, loader, JSON, baseline, effects,
+generator and scenarios. Nothing uses the new registry yet; that is M4/M5.

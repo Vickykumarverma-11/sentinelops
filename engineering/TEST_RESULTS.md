@@ -494,3 +494,41 @@ still identical.
 | `git diff --check` (repo root) | no output, exit 0. The new untracked module was scanned separately for trailing whitespace: 0 matches. |
 
 Total 947 = 934 + 13 (test_evidence +7, test_evidence_mutation_safety +6).
+
+---
+
+## 2026-12-04 — M3: domain MetricName and metric registry
+
+Commands run from `backend/`. Environment unchanged. Baseline: 947 passed.
+
+**New tests:** `tests/test_metric_name.py` and `tests/test_metric_spec_registry.py`,
+87 tests. They passed on the first run.
+
+**Checks that the tests can fail (manual; not in the suite).** Each mutation
+was made to `metric_registry.py`, run against `test_metric_spec_registry.py`,
+then reverted (restore verified with `diff`):
+
+| Mutation | Result |
+|---|---|
+| Invent applicability: `request_rate_rps` application = applicable | 1 failed |
+| Invent bounds: `db_queries_per_s` maximum = 1e6 | 1 failed. A first attempt used a GNU-only `sed` address that did nothing on macOS (66 passed); it was redone with Python and the mutation confirmed applied. |
+| Drop the D5 dependency condition | 2 failed |
+| TBD → not applicable: `latency_p99_ms` database | 1 failed |
+
+**MetricSnapshot and generator unchanged:** the M2 behaviour fingerprint script
+was re-run, and its output is identical to the pre-M2 baseline (30 lines, same
+generator SHA-256).
+
+**Final run (latest verified result):**
+
+| Command | Result |
+|---|---|
+| `pytest -q tests/test_metric_name.py tests/test_metric_spec_registry.py` | 87 passed in 0.11s |
+| `pytest -q` (all 7 existing metric test files) | 250 passed in 0.55s |
+| `pytest -q tests/test_import_boundaries.py` | 83 passed. T1: 30 modules scanned, 0 violations. |
+| `pytest -q` | **1034 passed in 0.96s** |
+| `ruff check .` | All checks passed! |
+| `ruff format --check .` | **59 files already formatted** |
+| `git diff --check` (repo root) | no output, exit 0. The 4 new untracked files were scanned separately for trailing whitespace: 0 matches. |
+
+Total 1034 = 947 + 87.

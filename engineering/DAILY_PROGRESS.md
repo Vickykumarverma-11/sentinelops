@@ -365,3 +365,21 @@ Implement deterministic simulation generation using scenario seeds.
 - Unresolved: investigation → diagnostics import (AI_INVESTIGATOR §2 vs §2.2/T1).
 - DOMAIN_MODEL §0 still names the old path (doc edit not in M2 scope).
 - Developer approval to start M3.
+
+## 2026-12-04 — M3: Domain MetricName and Registry
+
+### Completed
+
+- `domain/metric_name.py` (12 approved names) and `domain/metric_registry.py`
+  (`MetricSpec`, `MetricBounds`, `Applicability`, `MetricSpecRegistry`,
+  `METRIC_REGISTRY`).
+- TBD kept explicit: `unit=None`, `bounds=None`, `Applicability.TBD`.
+- 87 new tests; 4 metadata mutations all caught. 1034 passed; T1 0 violations;
+  Ruff and diff check clean. Snapshot/generator fingerprint unchanged.
+
+### Pending
+
+- Before M4: Q-M2, Q-M3, Q-M4, Q-M6, Q-M8 (completeness, units/bounds, int
+  input, connection counts, new baseline values). Before M5: Q-M1.
+- Still open: investigation → diagnostics import; DOMAIN_MODEL §0 old path.
+- Developer approval to start M4.
