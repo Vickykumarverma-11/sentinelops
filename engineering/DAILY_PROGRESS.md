@@ -335,3 +335,17 @@ Implement deterministic simulation generation using scenario seeds.
 - Q-M1 to Q-M8 (applicability TBDs, completeness, units and bounds, int input,
   `payment_failure_rate`, connection-count rules, "normal bounds", new baseline values).
 - Developer approval to start M1 (T1 import-boundary test).
+
+## 2026-12-04 — M1: T1 Import-Boundary Test
+
+### Completed
+
+- `tests/test_import_boundaries.py`: AST analyser plus the T1 test, enforcing the
+  DOMAIN_MODEL §2.2 allow-lists (relative imports resolved; unclassified modules fail).
+- Production code: 0 violations. 934 passed; Ruff lint and format clean; `git diff --check` clean.
+
+### Pending
+
+- The api evaluation-endpoint exemption for `simulation.ground_truth` is undefined (no API yet).
+- Decision needed later: investigation → diagnostics import (AI_INVESTIGATOR §2 vs §2.2).
+- Developer approval to start M2.

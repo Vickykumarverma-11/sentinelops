@@ -934,3 +934,57 @@ Developer-approved decisions D1–D9 recorded after the read-only architecture a
 
 **Not changed:** Python source, tests, JSON data, other ADRs. The code does
 **not** conform to the amended §5.6 yet (R14).
+
+---
+
+## 2026-12-04 — M1: T1 import-boundary test (ADR-013 migration)
+
+Test-only. Starting state: 851 passed. No production code, architecture
+documents or ADRs changed.
+
+**`backend/tests/test_import_boundaries.py` (new).** It holds the AST analyser,
+its self-tests and the T1 test, following the `test_evidence_mutation_safety.py` pattern.
+
+- **Rules (DOMAIN_MODEL §2.2) are allow-lists.** A layer may import only the
+  listed project packages, plus itself:
+  - **domain:** itself only. Its external imports are limited to
+    `sys.stdlib_module_names` and `pydantic`.
+  - **evidence:** domain.
+  - **diagnostics, investigation, remediation, simulation:** domain and evidence.
+  - **evaluation and api:** all project packages, except that api may not import
+    `sentinelops.simulation.ground_truth` or anything under it.
+  - **Package root `sentinelops/__init__.py`:** no project imports. It runs on
+    every `import sentinelops.<x>`, so a layer import there would load that layer
+    everywhere and defeat T10.
+- **Unclassified modules fail.** A module in a package the table doesn't cover
+  (for example `sentinelops/cli.py` or `sentinelops/utils/`) is reported, never skipped.
+- **What is detected:**
+  - `import a.b`;
+  - `from a import b`, where both `a` and `a.b` are checked, so
+    `from sentinelops import simulation` is caught;
+  - `from a import *`;
+  - relative imports;
+  - imports nested in functions or `if TYPE_CHECKING:` blocks;
+  - aliases.
+- **Relative imports** are resolved from the importing module's package: the
+  module itself for an `__init__.py`, otherwise its parent. Each dot after the
+  first goes up one package. Going above `sentinelops` is reported as a violation.
+- **Messages** look like `path:line: importer imports target via '<statement>' -- violates: <rule>`.
+  Output is sorted and deterministic, and paths come from `__file__`, so the
+  working directory doesn't matter.
+
+**Result on production code:** 29 modules scanned, **0 violations**.
+
+**Limitations:**
+
+- The api evaluation-endpoint exemption for `simulation.ground_truth` is **not**
+  implemented. There is no `api/` package, so no endpoint can be identified. The
+  test applies the rule with no exemption. The first evaluation endpoint will
+  fail T1 and need a reviewed exemption entry.
+- Dynamic imports (`importlib.import_module`, `__import__`) and attribute access
+  on an imported parent package are not visible to static analysis. Runtime test
+  T10 covers those.
+- Conflict for a later decision: AI_INVESTIGATOR.md §2 places the graph in
+  `investigation` and its tools in `diagnostics` (investigation → diagnostics).
+  The §2.2 allow-list does not permit that import. Nothing is affected yet,
+  because neither package exists.

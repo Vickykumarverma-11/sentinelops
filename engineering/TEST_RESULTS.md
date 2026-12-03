@@ -432,3 +432,37 @@ was restored (verified with `diff`).
 | `git diff --check` (repo root) | no output, exit 0. New untracked files scanned separately for trailing whitespace: 0 matches. |
 
 Total 851 = 688 + 39 + 43 + 81.
+
+---
+
+## 2026-12-04 — M1: T1 import-boundary test
+
+Commands run from `backend/` unless noted. Environment unchanged.
+
+**Baseline:** `pytest -q` 851 passed (end of the previous milestone; M0 was documentation only).
+
+**First run** of `pytest -q tests/test_import_boundaries.py`: **16 failed, 67 passed**.
+This was an analyser defect, not a boundary violation: `from X import Y` reported
+both `X` and `X.Y`. Fixed so that each imported name gives at most one violation.
+
+**Checks that the test can fail (manual; not in the suite):**
+
+- In a scratch **copy** of `src/sentinelops`, three violations were planted:
+  - `evidence → ..simulation.metrics.models` (relative import);
+  - `domain → numpy`;
+  - `simulation → sentinelops.evaluation`.
+- `analyse_package` scanned 29 modules and reported exactly those 3 violations.
+- The copy was then deleted.
+- `pytest -q backend/tests/test_import_boundaries.py` from the repository root and from `/`: 83 passed each time.
+
+**Final run (latest verified result):**
+
+| Command | Result |
+|---|---|
+| `pytest -q tests/test_import_boundaries.py` | 83 passed in 0.15s (T1 on production code: 0 violations) |
+| `pytest -q` | **934 passed in 0.83s** |
+| `ruff check .` | All checks passed! |
+| `ruff format --check .` | **55 files already formatted** |
+| `git diff --check` (repo root) | no output, exit 0. The new untracked test file was scanned separately for trailing whitespace: 0 matches. |
+
+Total 934 = 851 + 83.
