@@ -904,3 +904,33 @@ copy chosen** — pending developer decision.
 
 **Not done:** no commit, no push, no changes to domain models, ADRs or
 `DOMAIN_MODEL.md`.
+
+---
+
+## 2026-12-04 — M0: ADR-013 metric contract reconciliation (documentation only)
+
+Developer-approved decisions D1–D9 recorded after the read-only architecture audit.
+
+**Changes:**
+
+- `engineering/ARCHITECTURE_DECISIONS.md`:
+  - **ADR-013 added.**
+    - D1–D9 Accepted.
+    - Name mapping from the current code to the contract.
+    - `MetricName` MVP applicability table, with undocumented entries marked TBD.
+    - Open questions Q-M1 to Q-M8.
+    - Migration M1–M7.
+  - **Index row added.**
+  - **ADR-008 (Proposed):** status line and index row now note that ADR-013 adopts its mechanism with amendments. The body is unchanged.
+  - **No Accepted ADR changed.**
+- `docs/architecture/DOMAIN_MODEL.md`:
+  - header note;
+  - §0 `MetricSnapshot` row, which now says a non-conforming implementation exists;
+  - a new "Amendment to v0.3" table;
+  - §3.5: fallback metric owner (D5);
+  - §5.6 rewritten to the D2–D8 contract, with TBD applicability;
+  - risk R14 (interim non-conformance).
+  - The version label stays v0.3, because other documents reference it.
+
+**Not changed:** Python source, tests, JSON data, other ADRs. The code does
+**not** conform to the amended §5.6 yet (R14).

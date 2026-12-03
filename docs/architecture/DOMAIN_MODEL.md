@@ -5,6 +5,8 @@
 > `backend/src/sentinelops/` (see §0). The simulator, evidence store, diagnostics,
 > investigator, remediation, evaluation and API are not implemented.
 > **Date:** 2026-11-27 (contracts) · status updated 2026-12-02 (no contract changes)
+> · metric contract amended 2026-12-04 by ADR-013 (§3.5, §5.6). The metric code
+> does **not** yet conform to the amended contract (§0, R14).
 > **Scope:** Domain design. The planned AI investigator is specified separately in
 > [`AI_INVESTIGATOR.md`](AI_INVESTIGATOR.md).
 
@@ -24,7 +26,7 @@ Verified against `backend/src/sentinelops/` and `backend/tests/` at commit
 | `HealthCheckResult` | §5.7 | **Implemented** |
 | Topology-aware health-check validation (`evidence/validation.py`) | §5.7 | **Implemented** |
 | Static no-validation-bypass scan of production code | §6.3 | **Implemented** (test) |
-| `MetricSnapshot`, `MetricName` registry | §5.6 | Not implemented |
+| `MetricSnapshot`, `MetricName` registry | §5.6 | **Not implemented as specified.** A non-conforming `MetricSnapshot` exists in `simulation/metrics/models.py` (field `metrics: Mapping[str, int \| float]`, empty allowed, no consistency rules), with a per-service JSON registry in `simulation/metrics/`. Migration M2–M6 per ADR-013. *(Row updated 2026-12-04; other rows not re-verified.)* |
 | `RootCause`, `RootCauseCategory` | §5.4 | Not implemented |
 | `InvestigationResult`, `InvestigationTrace` | §5.8, §5.9 | Not implemented |
 | Sealed `EvidenceStore`, canonical serialization, fingerprint | §6.3, §6.5 | Not implemented |
@@ -33,6 +35,20 @@ Verified against `backend/src/sentinelops/` and `backend/tests/` at commit
 | LangGraph investigator | [`AI_INVESTIGATOR.md`](AI_INVESTIGATOR.md) | Not implemented (planned) |
 | Remediation, evaluation, API | §2 | Not implemented |
 | Isolation tests T1–T4, T8–T10 | §6.2 | Not implemented (need the modules they guard) |
+
+## Amendment to v0.3: metric contract (ADR-013, 2026-12-04)
+
+| Item | Change |
+|---|---|
+| D2 | `MetricName`, the metric registry (unit, bounds, applicable kinds) and `MetricSnapshot` live in `domain/` (§5.6). |
+| D3 | `values: Mapping[MetricName, float]`. Float only, enum keys. |
+| D4, D8 | No metrics outside §5.6 are part of the contract. `cpu_utilization` and `memory_utilization` are deferred from the MVP. |
+| D5 | `cache_fallback_requests_per_s` applies to application services **with a `cache` dependency** (§3.5, §5.6). |
+| D6 | Snapshots must be non-empty. Consistency rules within a snapshot are stated explicitly (§5.6). |
+| D7 | Applicability is by service kind. Undocumented entries are marked TBD in §5.6 (open question Q-M1). |
+
+No other section changes. Topology, propagation, root causes, isolation and
+outcomes are unchanged.
 
 ## Changes from v0.2
 
@@ -345,7 +361,7 @@ than it implies.
 
 | Quantity | Observable evidence (visible to tools) | Causal record (hidden, `GroundTruth.propagation`) |
 |---|---|---|
-| Fallback request volume | caller `MetricSnapshot`: `cache_fallback_requests_per_s` (new metric, application kind) | per edge E6/E7: fallback request rate per sample |
+| Fallback request volume | caller `MetricSnapshot`: `cache_fallback_requests_per_s` (new metric; application services with a `cache` dependency, i.e. order-service and inventory-service; ADR-013 D5) | per edge E6/E7: fallback request rate per sample |
 | Additional database load | database `MetricSnapshot`: `db_queries_per_s` (new metric, database kind) | added queries/s and added active connections attributable to E6/E7 versus baseline |
 | Connection utilisation | database `MetricSnapshot`: `db_connection_utilisation` (new metric, ratio). Must equal `active / max` within 1e-9 | peak utilisation over the window, plus the configured ceiling |
 
@@ -591,26 +607,64 @@ milestone.
 | `trace_id` | `str \| None` | hex, ≤ 32 chars |
 | `attributes` | read-only `Mapping[str, str\|int\|float\|bool]` | ≤ 20 keys; key ≤ 64; str value ≤ 256 |
 
-### 5.6 MetricSnapshot (evidence)
+### 5.6 MetricSnapshot (evidence) — amended by ADR-013
+
+> This is the **approved contract** (ADR-013, 2026-12-04). It is **not yet
+> implemented**. The current code differs (§0); migration steps M2–M6 are in
+> ADR-013.
+
+**Location (ADR-013 D2):** `MetricSnapshot` lives in `domain/metric_snapshot.py`.
+`MetricName` and the metric registry (unit, bounds, applicable kinds) also live
+in `domain/`. All of them can be imported without importing `simulation`, as
+§2.2 requires for `diagnostics`.
 
 | Field | Type | Validation |
 |---|---|---|
 | *common* | `id` = `{incident_id}-MET-{nnnn}` | |
-| `values` | read-only `Mapping[MetricName, float]` | non-empty; finite; per-metric bounds; `p50 ≤ p99`; `active ≤ max` |
+| `values` | read-only `Mapping[MetricName, float]` | non-empty; `MetricName` keys only; float values; finite; within each metric's bounds; consistency rules below |
 
-`MetricName` registry (unit, bounds, applicable kinds):
-`request_rate_rps`, `error_rate`, `latency_p50_ms`, `latency_p99_ms`,
-`cpu_utilization`, `memory_utilization`, `db_connections_active`,
-`db_connections_max`, `db_connection_wait_ms`, `cache_hit_ratio`,
-`cache_connection_errors_per_s`.
+**Consistency rules within one snapshot (ADR-013 D6):**
 
-Added in v0.3 (R1):
+- `latency_p50_ms ≤ latency_p99_ms` when both are present.
+- `db_connections_active ≤ db_connections_max` when both are present.
+- `|db_connection_utilisation − db_connections_active / db_connections_max| ≤ 1e-9`
+  when all three are present (R1, R12).
 
-| Metric | Unit | Bounds | Applies to kind |
-|---|---|---|---|
-| `cache_fallback_requests_per_s` | req/s | ≥ 0 | application |
-| `db_queries_per_s` | queries/s | ≥ 0 | database |
-| `db_connection_utilisation` | ratio | 0–1; equals `active / max` when both are present | database |
+**Applicability (ADR-013 D5, D7):**
+
+- Metrics apply by **service kind**, not by service ID.
+- `cache_fallback_requests_per_s` additionally requires the service to have at
+  least one `cache` dependency.
+- Applicability is a cross-object rule. It is checked by a validator that
+  receives the topology (§5 conventions), not by the model.
+
+**`MetricName` MVP set.**
+
+- **TBD** means the approved documents do not decide the entry. It does **not**
+  mean "not applicable". These entries are open question Q-M1 in ADR-013.
+- Units and bounds for metrics not from R1 are open question Q-M3.
+- Whether a snapshot must contain *every* applicable metric is open question Q-M2.
+
+| `MetricName` | Unit / bounds | application | database | cache |
+|---|---|---|---|---|
+| `request_rate_rps` | TBD | TBD | TBD | TBD |
+| `error_rate` | TBD | yes (§3.3, §3.4) | TBD | TBD |
+| `latency_p50_ms` | TBD | TBD | TBD | TBD |
+| `latency_p99_ms` | TBD | yes (§3.3, §3.4) | TBD | TBD |
+| `db_connections_active` | TBD | TBD | yes (§3.4, §3.5, T7) | TBD |
+| `db_connections_max` | TBD | TBD | yes (§3.4, §3.5) | TBD |
+| `db_connection_wait_ms` | TBD | TBD | yes (§3.4) | TBD |
+| `db_connection_utilisation` | ratio, 0–1 | no | yes | no |
+| `db_queries_per_s` | queries/s, ≥ 0 | no | yes | no |
+| `cache_hit_ratio` | TBD | TBD | TBD | TBD |
+| `cache_connection_errors_per_s` | TBD | TBD | TBD | TBD |
+| `cache_fallback_requests_per_s` | req/s, ≥ 0 | yes, only with a `cache` dependency | no | no |
+
+**Deferred from the MVP (ADR-013 D8):** `cpu_utilization`, `memory_utilization`.
+
+**Not part of the contract (ADR-013 D4):** `pool_timeout_count`,
+`query_latency_ms`, and the cache `availability` and `latency_ms` metrics. The
+status of `payment_failure_rate` is open question Q-M5.
 
 ### 5.7 HealthCheckResult (evidence, new — Q3)
 
@@ -834,3 +888,4 @@ Tests: the fingerprint doesn't depend on insertion order; it's stable across
 | R11 | **Reject-don't-clamp (§3.5)** means a badly tuned protected scenario fails to generate rather than producing data. | Intended: it surfaces bad configuration loudly. The error message reports the computed peak utilisation so the author can retune. | No, but noted for review |
 | R12 | `db_connection_utilisation` duplicates information in `active / max`. | Kept deliberately (R1 requires independent recording), with a consistency check (1e-9 tolerance) so the two can't drift. | No |
 | R13 | T9 canary test and the trace model can only fully run once the investigator exists. | Rules-engine version is in the rules milestone; the agent version (with a stubbed model, no Ollama needed) is in the investigator milestone. | No |
+| R14 | Until ADR-013 migration step M4, the metric code (`simulation/metrics/`) does not match §5.6: different names, field `metrics`, `int` values allowed, empty snapshots allowed, per-service registry. | Migrate M1–M6 before the sealed `EvidenceStore` and canonical serialization (§6.3, §6.5), so renames need no `schema_version` bump. | Yes: ADR-013 Q-M1 to Q-M8 |

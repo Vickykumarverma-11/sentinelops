@@ -319,3 +319,19 @@ Implement deterministic simulation generation using scenario seeds.
 - Choose the canonical `metric_definitions.json` copy.
 - Scenario-specific fault parameters and onset (next milestone).
 - Developer review, then commit.
+
+## 2026-12-04 — M0: ADR-013 Metric Contract Reconciliation
+
+### Completed
+
+- ADR-013 recorded: D1–D9 Accepted (domain registry, float `values` with
+  `MetricName` keys, extra metrics removed, fallback metric on application services
+  with a cache dependency, snapshot consistency rules, applicability by kind,
+  CPU/memory deferred, top-level `simulation/` as canonical data).
+- DOMAIN_MODEL §0, §3.5, §5.6 and §7 (R14) updated. Documentation only.
+
+### Pending
+
+- Q-M1 to Q-M8 (applicability TBDs, completeness, units and bounds, int input,
+  `payment_failure_rate`, connection-count rules, "normal bounds", new baseline values).
+- Developer approval to start M1 (T1 import-boundary test).

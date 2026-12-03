@@ -17,11 +17,12 @@ Planned investigator: [`docs/architecture/AI_INVESTIGATOR.md`](../docs/architect
 | 005 | Root-cause categories | **Accepted** (review Q1) · v0.1 version Superseded |
 | 006 | Deeply immutable, incident-scoped, untrusted evidence; canonical fingerprint | **Accepted** (requirement) · mechanism Proposed |
 | 007 | Deterministic simulation | **Accepted** (requirement) · enforcement Proposed |
-| 008 | Metrics as enum-keyed mapping | Proposed |
+| 008 | Metrics as enum-keyed mapping | Proposed · mechanism adopted with amendments by ADR-013 (2026-12-04) |
 | 009 | No persistence in the domain milestone | Proposed |
 | 010 | HealthCheckResult evidence type | **Accepted** (review Q3) · field design Proposed |
 | 011 | Investigation outcome separate from root cause; validation rejection | **Accepted** (requirement + R2) |
 | 012 | LangGraph AI investigator architecture (planned) | Single-agent direction **Accepted** (2026-12-02) · MVP workflow defaults **Accepted** (2026-12-03) · detailed design Proposed · implementation not started |
+| 013 | Metric contract reconciliation | D1–D9 **Accepted** (2026-12-04) · applicability TBDs and Q-M1–Q-M8 unresolved · migration M1–M7 not started |
 
 ---
 
@@ -209,7 +210,9 @@ Planned investigator: [`docs/architecture/AI_INVESTIGATOR.md`](../docs/architect
 
 ## ADR-008: Metrics as enum-keyed read-only mapping
 
-- **Status:** Proposed (2026-11-27)
+- **Status:** Proposed (2026-11-27). Mechanism adopted with amendments by
+  ADR-013 (2026-12-04): domain location, float values, `values` field, enum
+  keys, applicability by kind. The text below is unchanged.
 - **Decision:** `MetricSnapshot.values: Mapping[MetricName, float]`, backed by a
   registry of unit, bounds and applicable service kinds.
 - **Alternatives:** one typed field per metric; one class per service kind.
@@ -346,6 +349,151 @@ Planned investigator: [`docs/architecture/AI_INVESTIGATOR.md`](../docs/architect
   validator and evaluation, so they are directly comparable. Isolation tests
   T8–T10 cover the agent entry points; T9's agent variant runs with a stubbed
   model so it does not need Ollama.
+
+## ADR-013: Metric contract reconciliation
+
+- **Status:** recorded per part.
+
+  | Part | Status |
+  |---|---|
+  | Decisions D1–D9 | **Accepted** (2026-12-04, developer instruction) |
+  | Applicability entries marked **TBD** in the MetricName table | **Unresolved** — need developer approval |
+  | Open questions Q-M1 to Q-M8 | **Unresolved** |
+  | Migration M1–M7 | **Planned. Not started.** The current code does **not** conform to this ADR. |
+
+- **Context:**
+  - The metric code was built in `sentinelops.simulation.metrics`: commit `235a602` plus uncommitted work from 2026-12-03/04.
+  - A read-only audit (2026-12-04) found it diverges from DOMAIN_MODEL §5.6, ADR-008 (Proposed) and ADR-004 R1 (Accepted).
+  - **Current implementation, unchanged by this ADR:**
+    - **`MetricSnapshot`:** defined in `simulation/metrics/models.py`. Its field `metrics` is a `Mapping[str, int | float]`, and empty mappings are accepted. It has no consistency rules.
+    - **Registry:** `MetricDefinition`, `MetricRegistry` and a JSON loader, all in `simulation/metrics/`. Applicability is per **service ID**. There are 15 definitions, and the two `metric_definitions.json` copies are identical when parsed.
+    - **Metric names:** several differ from the spec, for example `p95_latency_ms`, `active_connections` and `hit_rate`.
+    - **Undocumented metrics:** four have no spec equivalent: `pool_timeout_count`, `query_latency_ms`, redis `availability` and redis `latency_ms`. `payment_failure_rate` is also not in the spec.
+    - **Fallback and database metrics:** `fallback_request_rate` is on `redis-cache`, and there is no `db_connections_max`.
+  - **Consequences of the divergence:**
+    - The planned `get_service_metrics()` tool can't read `MetricSnapshot` without importing `simulation`, which DOMAIN_MODEL §2.2 forbids.
+    - The p99 health classification and test T7 can't be expressed as specified.
+
+- **Existing accepted decisions this ADR applies (unchanged):**
+  - **ADR-004 R1:**
+    - fallback request volume is `cache_fallback_requests_per_s` on the **callers**;
+    - additional database load is `db_queries_per_s`;
+    - connection utilisation is `db_connection_utilisation`, consistent with `active/max`;
+    - test T7 (DOMAIN_MODEL §3.5).
+  - **ADR-004 propagation (DOMAIN_MODEL §3.3):** `degraded` is defined by "p99 ≥ 2 × baseline p99". The scenario config key is `degraded_p99_multiplier` (§3.2.1).
+  - **ADR-001 layout:** the top-level `simulation/` holds scenario definitions and fixtures (data only).
+  - **ADR-003 / DOMAIN_MODEL §2.2:** `diagnostics`, `investigation` and `remediation` must not import `simulation` or `evaluation`.
+  - **ADR-006 and DOMAIN_MODEL §6.5:** evidence is deeply immutable, with canonical serialization.
+
+- **Decision (Accepted 2026-12-04):**
+  - **D1 — Source of truth.** Approved architecture documents and accepted ADRs take precedence over the implementation. Accepted decisions are not changed just to keep code that was written recently.
+  - **D2 — Domain registry (ADR-008 mechanism, "Option A").**
+    - `MetricName`, the metric definitions, units, bounds and applicable service kinds belong in `domain/`. `MetricSnapshot` moves to `domain/metric_snapshot.py`.
+    - All of these can be imported without importing `simulation`.
+    - The JSON metric definition loader and the simulation `MetricRegistry` / `MetricDefinition` will be retired (M6).
+  - **D3 — Values.**
+    - `MetricSnapshot.values: Mapping[MetricName, float]`, read-only.
+    - The field is named `values`, not `metrics`.
+    - Keys are `MetricName` enum members, not arbitrary strings.
+    - Values are floats only (ADR-008).
+  - **D4 — Undocumented metrics are not part of the contract.**
+    - `pool_timeout_count`, `query_latency_ms`, redis `availability` and redis `latency_ms` are removed or deferred. They are **not** reinterpreted as approved metrics.
+    - For reference: the documents treat `PoolTimeoutError` as a log signal (§3.3, T7.3), and redis liveness as a `HealthCheckResult` (§3.4).
+    - Bringing any of them back needs a new, reviewed decision.
+  - **D5 — Fallback metric owner.**
+    - `cache_fallback_requests_per_s` applies to **application services that have at least one `cache` dependency** in the topology.
+    - In the approved topology these are `order-service` (E7) and `inventory-service` (E6). `payment-service` does not report it.
+    - The rule is a service kind plus a topology condition. It is checked by the cross-object validator and is **never** a list of service IDs, which keeps it consistent with D7.
+  - **D6 — Snapshot validation.**
+    - `values` must be non-empty.
+    - Each value must be finite and within its metric's bounds.
+    - Within one snapshot:
+      - `latency_p50_ms ≤ latency_p99_ms` when both are present;
+      - `db_connections_active ≤ db_connections_max` when both are present;
+      - `|db_connection_utilisation − db_connections_active / db_connections_max| ≤ 1e-9` when all three are present.
+  - **D7 — Applicability by service kind**, not by service ID, plus the D5 topology condition for the fallback metric.
+    - The documents state applicability for only some of the original v0.1/v0.2 metrics.
+    - Missing entries are marked **TBD** below and are **not** inferred.
+  - **D8 — CPU and memory deferred.** `cpu_utilization` and `memory_utilization` are left out of the MVP `MetricName` set. Bringing them back is a future decision.
+  - **D9 — Canonical data location (ADR-001).**
+    - The canonical scenario fixture is the top-level `simulation/scenarios/database_connection_exhaustion/scenario.json`, which the scenario tests already read.
+    - The package copy `backend/src/sentinelops/simulation/scenarios/database_connection_exhaustion/scenario.json` parses to identical JSON (only whitespace differs) and is removed in M6.
+    - Both `metric_definitions.json` copies are retired in M6, not moved.
+
+- **Name mapping (current implementation → contract).** No code is changed by this ADR; renames happen in M4.
+
+  | Current (service) | Contract | Basis |
+  |---|---|---|
+  | `request_rate` | `request_rate_rps` | §5.6 |
+  | `error_rate` | `error_rate` | §5.6 (unchanged) |
+  | `p95_latency_ms` | `latency_p50_ms`, `latency_p99_ms` | §5.6, §3.3, §3.4. p95 appears in no approved document, and p95 values cannot be converted to p50/p99. |
+  | `active_connections` | `db_connections_active` | §5.6, §3.4, T7.1 |
+  | `connection_utilisation` | `db_connection_utilisation` | §5.6 (R1), ADR-004 R1 |
+  | `hit_rate` | `cache_hit_ratio` | §5.6 |
+  | `fallback_request_rate` (redis-cache) | `cache_fallback_requests_per_s` (application services with a cache dependency) | ADR-004 R1, §3.5, D5 |
+  | `pool_timeout_count`, `query_latency_ms`, `availability`, `latency_ms` | none | D4 |
+  | `payment_failure_rate` | **unresolved** (Q-M5) | not in D4; §3.4 describes payment failure through `error_rate` plus the log `error_type` |
+  | — (missing) | `db_connections_max`, `db_connection_wait_ms`, `db_queries_per_s`, `cache_connection_errors_per_s`, `latency_p50_ms`, `latency_p99_ms` | §5.6, §3.4, ADR-004 R1 |
+
+- **MetricName MVP set and applicability.**
+  - **What the cells mean:**
+    - *Documented*: the cell cites the approved text.
+    - *No (§5.6)*: the R1 table limits that metric to one kind.
+    - **TBD**: the documents do not decide. It does **not** mean "not applicable".
+  - **Units and bounds:** documented only for the three R1 metrics. The others are TBD (Q-M3).
+
+  | MetricName | Unit / bounds | application | database | cache |
+  |---|---|---|---|---|
+  | `request_rate_rps` | TBD | TBD | TBD | TBD |
+  | `error_rate` | TBD | Documented (§3.3 caller error_rate; §3.4 order, payment, inventory) | TBD | TBD |
+  | `latency_p50_ms` | TBD | TBD | TBD | TBD |
+  | `latency_p99_ms` | TBD | Documented (§3.3 classification; §3.4 regression on order/payment/inventory; inventory/order latency during redis outage) | TBD (§3.4 says "database: … latency up" but names no metric) | TBD |
+  | `db_connections_active` | TBD | TBD | Documented (§3.4, §3.5, T7.1) | TBD |
+  | `db_connections_max` | TBD | TBD | Documented (§3.4 exhaustion signal; §3.5 `active / max`) | TBD |
+  | `db_connection_wait_ms` | TBD | TBD | Documented (§3.4) | TBD |
+  | `db_connection_utilisation` | ratio, 0–1 (§5.6) | No (§5.6) | Documented (§5.6) | No (§5.6) |
+  | `db_queries_per_s` | queries/s, ≥ 0 (§5.6) | No (§5.6) | Documented (§5.6) | No (§5.6) |
+  | `cache_hit_ratio` | TBD | TBD | TBD | TBD (§3.2 gives hit ratio as edge configuration, not as a metric on a service) |
+  | `cache_connection_errors_per_s` | TBD | TBD | TBD | TBD (§3.4 lists it as a redis-outage root-cause signal without saying which service reports it) |
+  | `cache_fallback_requests_per_s` | req/s, ≥ 0 (§5.6) | Documented (§5.6), only with a cache dependency (D5) | No (§5.6) | No (§5.6) |
+
+  Deferred (D8): `cpu_utilization`, `memory_utilization`.
+
+- **Open questions (unresolved; need approval):**
+  - **Q-M1 — Applicability TBDs.** Every TBD cell in the applicability columns above.
+  - **Q-M2 — Completeness.** Must a snapshot contain **every** metric applicable to its service, or is any non-empty subset valid? §5.6 requires only "non-empty". The current simulation registry requires completeness.
+  - **Q-M3 — Units and bounds** for the nine metrics that aren't from R1.
+  - **Q-M4 — Integer input.** Under "float-only", is a Python `int` rejected, or accepted and stored as `float`? Precedent: `HealthCheckResult.response_time_ms` accepts `int` and stores `float` (BUG-003).
+  - **Q-M5 — `payment_failure_rate`.** Map it to `error_rate`, or drop it?
+  - **Q-M6 — Connection counts.** Must `db_connections_max` be > 0, which the utilisation ratio requires? Must the connection counts be whole numbers?
+  - **Q-M7 — "Normal bounds".** §5.4.1 accepts "the dependency's own `MetricSnapshot` within normal bounds" as healthy evidence. No document defines "normal bounds". Registry bounds are validity bounds, not healthy ranges.
+  - **Q-M8 — Healthy baseline.** The approved healthy baseline (`healthy-baseline-v1`, 2026-12-04) uses the current names. Values for the new metrics, and p50/p99 values in place of p95, need approval before M4.
+
+- **Migration (planned; each step is separately reviewed and must keep the suite passing):**
+
+  | Step | Scope |
+  |---|---|
+  | M1 | T1 import-boundary test (AST check of the DOMAIN_MODEL §2.2 table). Test only. |
+  | M2 | Move `MetricSnapshot` unchanged to `domain/metric_snapshot.py`. Update imports. Extend the evidence identity and immutability tests to MET. No behaviour change. |
+  | M3 | Add the domain `MetricName` enum and registry (unit, bounds, applicable kinds) for approved entries. Additive and unused at first. |
+  | M4 | Migrate `MetricSnapshot` to `values: Mapping[MetricName, float]`, with non-empty validation and the D6 consistency rules. Migrate the generator, baseline, effects and tests in the same step. Needs Q-M2 to Q-M4, Q-M6 and Q-M8. |
+  | M5 | Applicability validation by kind (cross-object validator in `evidence/validation.py`, including the D5 condition), plus T2. Needs Q-M1. |
+  | M6 | Retire both `metric_definitions.json` copies, the JSON loader, and the simulation `MetricRegistry` / `MetricDefinition`. Remove the duplicate package `scenario.json` (D9). |
+  | M7 | Scenario-specific fault parameters. |
+
+- **Alternatives considered:**
+  - **Hybrid registry, "Option B":** the contract in `domain/`, the data in simulation JSON. Rejected: diagnostics could not see units, bounds or applicability without importing `simulation`, and there would be two sources of truth.
+  - **Amend the documents to match the code:** rejected by D1, because it would reverse ADR-004 R1 (Accepted).
+  - **Keep `int | float` values:** rejected (ADR-008).
+  - **Keep the four extra metrics:** rejected (D4), because they duplicate log and health-check evidence or have no documented meaning.
+
+- **Consequences:**
+  - The metric work from 2026-12-03/04 is partly superseded. The JSON loader and the per-service registry are retired.
+  - `MetricEffect.metric_name` becomes a `MetricName` in M4.
+  - The MET evidence ID format and the per-incident sequence are unaffected.
+  - Test T7 and the §3.3 p99 health classification become expressible.
+  - The renames must land **before** the sealed `EvidenceStore` and canonical serialization (§6.3, §6.5). Otherwise each rename would need a `schema_version` bump and would change fingerprints.
+  - Until M4, DOMAIN_MODEL §5.6 describes the approved contract, **not** the code (risk R14).
 
 ## ADR — Deterministic and Atomic Scenario Fixture Loading
 
