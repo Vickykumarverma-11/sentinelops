@@ -109,7 +109,7 @@ def test_metric_snapshot_rejects_other_evidence_type_ids(evidence_type):
             incident_id="INC-ABCDEF",
             service_id="database",
             timestamp=TIMESTAMP,
-            metrics={"active_connections": 35},
+            values={"db_connections_active": 35},
         )
 
 
@@ -120,7 +120,7 @@ def test_metric_snapshot_rejects_foreign_incident_id():
             incident_id="INC-ABCDEF",
             service_id="database",
             timestamp=TIMESTAMP,
-            metrics={"active_connections": 35},
+            values={"db_connections_active": 35},
         )
 
 

@@ -1115,3 +1115,204 @@ Excluded: CPU and memory (D8), the four D4 metrics, `payment_failure_rate` (Q-M5
 **Not changed:** `MetricSnapshot` (still `metrics: Mapping[str, int | float]`,
 empty accepted), the simulation registry, loader, JSON, baseline, effects,
 generator and scenarios. Nothing uses the new registry yet; that is M4/M5.
+
+---
+
+## 2026-12-04 — M4: metric validation and registry integration (ADR-013 migration)
+
+Developer-approved decisions recorded first: ADR-013 D10–D18 (Q-M2, Q-M3 lower
+bounds, Q-M4, Q-M5, Q-M6, Q-M8, issues A–D) and the Q-M7 direction, in
+ADR-013 and DOMAIN_MODEL §5.6. Starting state: `main` at `cc76943`, clean, in
+sync with `origin/main`; 1034 passed; Ruff clean. Tests were written before the
+implementation (see TEST_RESULTS).
+
+**Domain (snapshot-only rules, D17):**
+
+- `domain/metric_registry.py`:
+  - `MetricSpec.bounds` is now required (`MetricBounds`, never `None`).
+  - New field `whole_number: bool` (strict, default `False`).
+  - Every one of the 12 specs has `minimum = 0` (D11, issue D). The exception is
+    `db_connections_max`, which has `minimum = 1`, the whole-number form of "> 0" (D14).
+  - `db_connections_active` and `db_connections_max` are `whole_number=True`.
+  - No units or upper bounds were added. Only `db_connection_utilisation` has a maximum (1).
+  - The helper `_tbd_spec` was renamed `_unit_tbd_spec`, because bounds are no longer TBD.
+- `domain/metric_snapshot.py` (rewritten):
+  - The field is now `values: Mapping[MetricName, float]`; `metrics` no longer exists.
+  - `PlainValidator(validate_metric_values)`:
+    - mapping required, non-empty;
+    - keys must be `str`, either `MetricName` members or exact values;
+    - values must be `int` or `float`, and not `bool`, `str`, `Decimal`, NaN or ±inf;
+    - an `int` too large for a float is rejected as non-finite;
+    - values are stored as `float`;
+    - each value must lie within the registry bounds, and be a whole number where required;
+    - D6 rules: p50 ≤ p99; active ≤ max; utilisation equals active / max within 1e-9.
+  - The result is a `MappingProxyType` with keys in `MetricName` declaration order, whatever the input order.
+  - `PlainSerializer` emits `{name.value: float}`.
+  - Errors are `ValueError`, which Pydantic surfaces as `ValidationError`, matching the existing convention.
+- `domain/errors.py`: new `MetricApplicabilityError(DomainError)` carrying
+  `service_id` and `metric_names`, with three subclasses: `UnknownMetricServiceError`,
+  `UnexpectedMetricsError` and `MissingApplicableMetricsError`. None of them is a `ValueError`.
+
+**Evidence (topology-aware rules, D10, D5, D7, D17), `evidence/validation.py`:**
+
+- `applicable_metric_names(service_id, topology)` returns the specs that are
+  `APPLICABLE` for the service's kind. If a spec has `requires_dependency_kind`,
+  the service also needs an outgoing dependency of that kind (D5).
+  - TBD and `NOT_APPLICABLE` never apply.
+  - The result is in declaration order and may be empty.
+  - In the approved topology:
+    - order-service and inventory-service: `error_rate`, `latency_p99_ms`, `cache_fallback_requests_per_s`;
+    - payment-service: `error_rate`, `latency_p99_ms`;
+    - database: the five `db_*` metrics;
+    - redis-cache: none.
+- `validate_metric_names_for_service(service_id, names, topology)` checks, in order:
+  unknown service, then unexpected names (TBD cells and names outside `MetricName`
+  included), then missing names.
+- `validate_metric_snapshot_topology(snapshot, topology)` applies it to a
+  snapshot. It raises `TypeError` for anything that isn't a snapshot or a topology.
+
+**Simulation (D15, D16, D18):**
+
+- `simulation/metrics/baseline.py`:
+  - Inner mappings use the domain `MetricValues`.
+  - `validate_against(topology)` replaces `validate_against(registry)`. It
+    checks every baseline service that is in the topology against
+    `validate_metric_names_for_service`.
+  - `DEFAULT_HEALTHY_BASELINE` is now `healthy-baseline-v2`, with the approved
+    values and no `redis-cache` entry. Both the module docstring and the inline
+    comments state that the values are designed, not measured.
+- `simulation/metrics/effects.py`:
+  - `metric_name` is a `MetricName`. Non-strings are rejected first, because
+    Pydantic's lax enum validation decodes `bytes` (the BUG-001 pattern).
+  - `value` is stored as `float`.
+- `simulation/metrics/generator.py`:
+  - The `registry` parameter is removed.
+  - Only services with at least one applicable metric get snapshots (D16).
+  - Missing baseline services are still checked, and the whole baseline is
+    checked with `validate_against(topology)`.
+  - Effects on a topology service with no snapshots raise `UnknownEffectTargetError`.
+  - The evidence ID budget counts only the services that get snapshots.
+  - Each snapshot passes the model rules and then `validate_metric_snapshot_topology`.
+  - `MissingMetricDefinitionsError` is removed.
+  - Order (timestamp, then service ID) and the single MET counter are unchanged.
+- `simulation/metrics/registry.py`: `validate_snapshot()` and its
+  `MetricSnapshot` import are removed. The module docstring marks it as unused
+  until it is retired in M6. The loader, the definitions and both JSON copies are
+  unchanged (issue C).
+
+**Tests changed (approved contract changes, not weakening):**
+
+- `test_metric_snapshot.py` was rewritten.
+- `test_metric_snapshot_topology.py` is new.
+- `test_metric_spec_registry.py`: the approved table now includes D11 and D14,
+  and new metadata tests were added.
+- `test_metric_baseline.py` was rewritten for v2.
+- `test_metric_effects.py` and `test_metric_generator.py` were updated:
+  - no `registry` argument;
+  - 4 reporting services;
+  - effects now respect D6. Changing active connections alone is now rejected.
+- `test_metric_registry.py`: 6 `validate_snapshot` tests were replaced by 1
+  test asserting the method is gone.
+- `test_evidence.py` and `test_evidence_mutation_safety.py`: the MET factories use `values`.
+
+**Generator output changes, and the changes are intended.** Healthy run over the
+approved topology, 10:00–12:00, 5-minute interval:
+
+- 100 snapshots instead of 125, IDs `MET-0001`…`MET-0100`.
+- The (timestamp, service) sequence is exactly the old one with the
+  `redis-cache` rows removed; this was checked by hash.
+- Metric names and values follow v2.
+- SHA-256 over the newline-joined `model_dump_json()`: `7c43e271…` before,
+  `c5fd56ea…` after. It is identical across two runs.
+
+**Consequence for M7 (scenario effects):** D6 makes database effects
+change `db_connections_active` and `db_connection_utilisation` together; an
+effect on one alone fails snapshot validation.
+
+**Not changed:** T1 rules, the import boundaries, other evidence models,
+scenarios, the simulation loader and JSON, PROJECT_OVERVIEW.md.
+
+**Open:** Q-M1 (22 TBD applicability cells); the rest of Q-M3 (units for 9
+metrics, upper bounds); Q-M7 (healthy ranges); T2. The investigation →
+diagnostics import conflict (AI_INVESTIGATOR §2 against DOMAIN_MODEL §2.2) is
+still undecided and is not affected by M4.
+
+---
+
+## 2026-12-04 — M4 audit fixes (before the M4 commit)
+
+A read-only audit of the uncommitted M4 diff found no critical issues. The
+developer approved targeted fixes. Starting state: 1205 passed. Regression
+tests were written first: **12 failed, 355 passed** across the 5 affected test
+files before the fixes.
+
+**Code:**
+
+- **M1** `simulation/metrics/effects.py`, `_require_metric_value`:
+  - `float(value)` is now inside `try/except OverflowError`, which raises
+    `ValueError("effect value must be finite")`.
+  - The finite and non-negative checks now run on the converted float.
+  - `MetricEffect(value=10**400)` now raises a `ValidationError`, not a raw
+    `OverflowError`. This was introduced in M4, when effect values started being
+    converted to float.
+- **M2** No model change, by developer decision. The model keeps `-0.0`, and
+  DOMAIN_MODEL §6.5 assigns normalisation to canonical serialization.
+  Canonical serialization doesn't exist yet, so its test is **deferred** and
+  recorded in §6.5. A test now pins the model behaviour: `-0.0` is kept and
+  compares equal to `0.0`.
+- **L5** `evidence/validation.py`:
+  - `applicable_metric_names` requires `service_id: str`; anything else raises `TypeError`.
+  - `validate_metric_names_for_service` requires an iterable of `str` (helper
+    `_metric_name_set`). A bare `str`, `bytes` or `bytearray`, non-iterables and
+    non-`str` items raise `TypeError`.
+  - Valid calls behave as before.
+  - `TypeError` matches the existing guards (`topology must be a ServiceTopology`).
+- **L6** `simulation/metrics/baseline.py`: `validate_against(topology)` again
+  rejects baseline services that aren't in the topology, raising
+  `UnknownMetricServiceError` with `metric_names == ()`.
+  - The old registry-based contract rejected unregistered services; M4 had made
+    it ignore them.
+  - The generator no longer calls `validate_against`. It checks each
+    *topology* service that has a baseline entry with
+    `validate_metric_names_for_service`. So it still ignores baseline entries
+    outside a smaller topology, as it did before M4, and it still rejects an
+    entry for a service with no applicable metrics.
+- **L4** generator docstring:
+  - Input structure is checked up front.
+  - Effect values are checked when each snapshot is built.
+  - No partial result is ever returned.
+  - Baseline entries outside the topology are ignored by the generator.
+- **L2** comments: `domain/metric_name.py` now says `payment_failure_rate` was
+  dropped by D13; `domain/metric_registry.py` says the D5 condition is checked in M4.
+
+**Docs (L1, L3):**
+
+- "Uncommitted" wording removed from DOMAIN_MODEL (header, §0 row, R14) and
+  ADR-013 (index row, status table).
+- The DOMAIN_MODEL §0 heading no longer carries a date. Its text now says rows
+  were verified at `13c5229` unless a row gives a later date.
+- AI_INVESTIGATOR §5.2 (tool 4) and Q5 no longer say `MetricSnapshot` is not implemented.
+- PROJECT_OVERVIEW "Current Status" was rewritten without a date in the
+  heading. It points to TEST_RESULTS for dated results.
+- The ADR-013 context line "uncommitted work from 2026-12-03/04" is historical
+  and was kept.
+
+**Tests added:**
+
+- effects: `10**400` raises a `ValidationError`; `10**300` is accepted.
+- snapshot: unknown metric keys in JSON input (4 cases), and the `-0.0` pin.
+- topology validator: non-`str` service IDs (4 cases, both functions); invalid
+  name collections (6 cases); accepted iterables (list, iterator, frozenset,
+  dict keys); `UnknownMetricServiceError.metric_names == ()` from both functions.
+- baseline: unknown service rejected; known-only baseline accepted.
+- baseline coverage: expected services are now derived from the topology and
+  `METRIC_REGISTRY` by a test-local helper that doesn't use
+  `evidence/validation.py`, plus a test that services without metrics are absent (L8).
+- The old test `test_validate_against_ignores_services_outside_topology` was
+  replaced by its opposite, as approved under L6.
+
+**Deferred, unchanged by decision:**
+
+- duplicated numeric validation in `effects.py` and `metric_snapshot.py`;
+- the simulation `MetricRegistry.validate()` method (to M6, D18);
+- the `-0.0` canonical-serialization test (sealed store milestone).

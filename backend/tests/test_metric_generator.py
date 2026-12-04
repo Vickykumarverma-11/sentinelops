@@ -15,15 +15,17 @@ import pytest
 from pydantic import ValidationError
 
 from sentinelops.domain.enums import ServiceKind
+from sentinelops.domain.errors import MissingApplicableMetricsError, UnexpectedMetricsError
 from sentinelops.domain.identifiers import generate_incident_id
+from sentinelops.domain.metric_name import MetricName
 from sentinelops.domain.metric_snapshot import MetricSnapshot
 from sentinelops.domain.service import Service
 from sentinelops.domain.topology import ServiceTopology
+from sentinelops.evidence.validation import validate_metric_snapshot_topology
 from sentinelops.simulation.metrics import baseline as baseline_module
 from sentinelops.simulation.metrics import effects as effects_module
 from sentinelops.simulation.metrics import generator as generator_module
 from sentinelops.simulation.metrics.baseline import DEFAULT_HEALTHY_BASELINE, HealthyBaseline
-from sentinelops.simulation.metrics.definitions import MetricDefinition, MetricValueType
 from sentinelops.simulation.metrics.effects import MetricEffect, OverlappingMetricEffectsError
 from sentinelops.simulation.metrics.generator import (
     DEFAULT_SAMPLING_INTERVAL,
@@ -33,17 +35,13 @@ from sentinelops.simulation.metrics.generator import (
     InvalidSamplingIntervalError,
     InvalidSamplingWindowError,
     MissingBaselineServiceError,
-    MissingMetricDefinitionsError,
     UnknownEffectTargetError,
     generate_metric_snapshots,
     sampling_timestamps,
 )
-from sentinelops.simulation.metrics.loader import load_metric_definitions
-from sentinelops.simulation.metrics.registry import MetricRegistry, MetricValueValidationError
 from sentinelops.simulation.scenarios.models import FaultCategory, ScenarioDefinition
 
 BACKEND_DIR = Path(__file__).parents[1]
-DEFINITIONS_PATH = BACKEND_DIR / "src/sentinelops/simulation/metrics/metric_definitions.json"
 SCENARIO_FIXTURE = (
     BACKEND_DIR.parent / "simulation/scenarios/database_connection_exhaustion/scenario.json"
 )
@@ -52,25 +50,18 @@ INCIDENT_ID = "INC-A1B2C3"
 START = datetime(2026, 12, 3, 10, 0, tzinfo=UTC)
 END = datetime(2026, 12, 3, 12, 0, tzinfo=UTC)
 
-# Approved topology service IDs, sorted (written literally, not derived).
-SORTED_SERVICE_IDS = (
+# Approved topology services that have documented applicable metrics, sorted
+# (written literally, not derived). redis-cache has none (ADR-013 D16).
+SNAPSHOT_SERVICE_IDS = (
     "database",
     "inventory-service",
     "order-service",
     "payment-service",
-    "redis-cache",
 )
 
 
 @pytest.fixture
-def registry() -> MetricRegistry:
-    registry = MetricRegistry()
-    load_metric_definitions(DEFINITIONS_PATH, registry)
-    return registry
-
-
-@pytest.fixture
-def generate(topology, registry):
+def generate(topology):
     """Call the generator with valid defaults; keyword overrides replace them."""
 
     def _generate(**overrides: object) -> tuple[MetricSnapshot, ...]:
@@ -79,7 +70,6 @@ def generate(topology, registry):
             "window_start": START,
             "window_end": END,
             "topology": topology,
-            "registry": registry,
             "baseline": DEFAULT_HEALTHY_BASELINE,
         }
         arguments.update(overrides)
@@ -88,9 +78,11 @@ def generate(topology, registry):
     return _generate
 
 
-def _single_service_topology(service_id: str = "database") -> ServiceTopology:
+def _single_service_topology(
+    service_id: str = "database", kind: ServiceKind = ServiceKind.DATABASE
+) -> ServiceTopology:
     return ServiceTopology(
-        services=(Service(id=service_id, display_name="Only", kind=ServiceKind.DATABASE),),
+        services=(Service(id=service_id, display_name="Only", kind=kind),),
         dependencies=(),
     )
 
@@ -232,7 +224,6 @@ def test_invalid_incident_id_is_rejected(incident_id, generate):
     "field,value",
     [
         pytest.param("topology", {"services": ()}, id="topology-dict"),
-        pytest.param("registry", {}, id="registry-dict"),
         pytest.param("baseline", {"database": {}}, id="baseline-dict"),
     ],
 )
@@ -241,18 +232,43 @@ def test_wrong_input_types_are_rejected(field, value, generate):
         generate(**{field: value})
 
 
-def test_arguments_are_keyword_only(topology, registry):
+def test_arguments_are_keyword_only(topology):
     with pytest.raises(TypeError):
         generate_metric_snapshots(  # type: ignore[misc]
-            INCIDENT_ID, START, END, topology, registry, DEFAULT_HEALTHY_BASELINE
+            INCIDENT_ID, START, END, topology, DEFAULT_HEALTHY_BASELINE
         )
+
+
+def test_registry_argument_is_no_longer_accepted(generate):
+    # ADR-013 D18: validation uses the domain contract, not the simulation registry.
+    with pytest.raises(TypeError):
+        generate(registry=object())
 
 
 # --- Ordering, IDs and coverage ---------------------------------------------------
 
 
-def test_snapshot_count_is_timestamps_times_services(generate):
-    assert len(generate()) == 25 * 5
+def test_snapshot_count_is_timestamps_times_services_with_metrics(generate):
+    assert len(generate()) == 25 * 4
+
+
+def test_service_without_applicable_metrics_gets_no_snapshot(generate):
+    # ADR-013 D16: no cache metric is invented for redis-cache.
+    assert all(s.service_id != "redis-cache" for s in generate())
+
+
+def test_topology_with_only_a_cache_service_produces_no_snapshots(generate):
+    topology = _single_service_topology("redis-cache", ServiceKind.CACHE)
+
+    assert generate(topology=topology) == ()
+
+
+def test_baseline_entry_for_service_without_applicable_metrics_is_rejected(generate):
+    metrics = {k: dict(v) for k, v in DEFAULT_HEALTHY_BASELINE.service_metrics.items()}
+    metrics["redis-cache"] = {"cache_hit_ratio": 0.9}
+
+    with pytest.raises(UnexpectedMetricsError, match="redis-cache"):
+        generate(baseline=HealthyBaseline(profile="with-cache", service_metrics=metrics))
 
 
 def test_snapshots_are_ordered_by_timestamp_then_service(generate):
@@ -260,13 +276,13 @@ def test_snapshots_are_ordered_by_timestamp_then_service(generate):
     keys = [(s.timestamp, s.service_id) for s in snapshots]
 
     assert keys == sorted(keys)
-    assert tuple(s.service_id for s in snapshots[:5]) == SORTED_SERVICE_IDS
+    assert tuple(s.service_id for s in snapshots[:4]) == SNAPSHOT_SERVICE_IDS
 
 
 def test_each_service_and_timestamp_appears_exactly_once(generate):
     snapshots = generate()
     pairs = [(s.timestamp, s.service_id) for s in snapshots]
-    expected = {(ts, sid) for ts in sampling_timestamps(START, END) for sid in SORTED_SERVICE_IDS}
+    expected = {(ts, sid) for ts in sampling_timestamps(START, END) for sid in SNAPSHOT_SERVICE_IDS}
 
     assert len(pairs) == len(set(pairs))
     assert set(pairs) == expected
@@ -285,8 +301,8 @@ def test_counter_does_not_restart_per_service(generate):
 
     assert database_ids[:3] == [
         f"{INCIDENT_ID}-MET-0001",
-        f"{INCIDENT_ID}-MET-0006",
-        f"{INCIDENT_ID}-MET-0011",
+        f"{INCIDENT_ID}-MET-0005",
+        f"{INCIDENT_ID}-MET-0009",
     ]
 
 
@@ -304,7 +320,7 @@ def test_topology_input_order_does_not_change_output(generate, topology):
 
 def test_healthy_snapshots_equal_baseline(generate):
     for snapshot in generate():
-        assert dict(snapshot.metrics) == dict(
+        assert dict(snapshot.values) == dict(
             DEFAULT_HEALTHY_BASELINE.metrics_for(snapshot.service_id)
         )
 
@@ -312,19 +328,19 @@ def test_healthy_snapshots_equal_baseline(generate):
 def test_snapshots_are_immutable_evidence(generate):
     snapshot = generate()[0]
 
-    assert isinstance(snapshot.metrics, MappingProxyType)
-    assert snapshot.metrics is not DEFAULT_HEALTHY_BASELINE.metrics_for(snapshot.service_id)
+    assert isinstance(snapshot.values, MappingProxyType)
+    assert snapshot.values is not DEFAULT_HEALTHY_BASELINE.metrics_for(snapshot.service_id)
 
     with pytest.raises(TypeError):
-        snapshot.metrics["active_connections"] = 0  # type: ignore[index]
+        snapshot.values[MetricName.DB_CONNECTIONS_ACTIVE] = 0.0  # type: ignore[index]
 
 
-def test_every_snapshot_is_valid_against_registry(generate, registry):
+def test_every_snapshot_is_valid_against_topology(generate, topology):
     for snapshot in generate():
-        registry.validate_snapshot(snapshot)
+        validate_metric_snapshot_topology(snapshot, topology)
 
 
-def test_smaller_topology_uses_only_its_services(generate, registry):
+def test_smaller_topology_uses_only_its_services(generate):
     snapshots = generate(topology=_single_service_topology())
 
     assert {s.service_id for s in snapshots} == {"database"}
@@ -346,32 +362,37 @@ def test_topology_service_without_baseline_is_rejected(generate):
         generate(baseline=baseline)
 
 
-def test_topology_service_without_definitions_is_rejected(generate):
-    registry = MetricRegistry()
-    registry.register(
-        MetricDefinition(
-            name="active_connections",
-            service_id="order-service",
-            value_type=MetricValueType.INTEGER,
-            unit="connections",
-        )
-    )
-
-    with pytest.raises(MissingMetricDefinitionsError, match="'database'"):
-        generate(registry=registry)
-
-
 def test_unknown_topology_service_is_rejected(generate):
     with pytest.raises(MissingBaselineServiceError, match="'search-service'"):
         generate(topology=_single_service_topology("search-service"))
 
 
-def test_baseline_incompatible_with_registry_is_rejected(generate):
+def test_baseline_missing_an_applicable_metric_is_rejected(generate):
     metrics = {k: dict(v) for k, v in DEFAULT_HEALTHY_BASELINE.service_metrics.items()}
-    del metrics["database"]["query_latency_ms"]
+    del metrics["database"][MetricName.DB_CONNECTION_WAIT_MS]
 
-    with pytest.raises(MetricValueValidationError, match="Missing metrics"):
+    with pytest.raises(MissingApplicableMetricsError, match="db_connection_wait_ms"):
         generate(baseline=HealthyBaseline(profile="broken", service_metrics=metrics))
+
+
+def test_baseline_with_unexpected_metric_is_rejected(generate):
+    metrics = {k: dict(v) for k, v in DEFAULT_HEALTHY_BASELINE.service_metrics.items()}
+    metrics["payment-service"]["cache_fallback_requests_per_s"] = 0.0
+
+    with pytest.raises(UnexpectedMetricsError, match="cache_fallback_requests_per_s"):
+        generate(baseline=HealthyBaseline(profile="broken", service_metrics=metrics))
+
+
+def test_baseline_checked_against_topology_not_service_ids(generate):
+    # Without the E7 cache edge, order-service must not report the fallback metric (D5).
+    services = tuple(
+        Service(id=i, display_name=i, kind=k)
+        for i, k in [("order-service", ServiceKind.APPLICATION), ("redis-cache", ServiceKind.CACHE)]
+    )
+    topology = ServiceTopology(services=services, dependencies=())
+
+    with pytest.raises(UnexpectedMetricsError, match="cache_fallback_requests_per_s"):
+        generate(topology=topology)
 
 
 # --- Evidence ID limit ------------------------------------------------------------
@@ -401,10 +422,18 @@ def test_10000_snapshots_are_rejected(generate):
         )
 
 
-def test_limit_counts_all_services(generate):
-    # 2000 timestamps x 5 services = 10000 IDs.
+def test_limit_counts_all_services_with_snapshots(generate):
+    # 2500 timestamps x 4 services = 10000 IDs.
     with pytest.raises(EvidenceIdExhaustedError, match="10000"):
-        generate(window_end=START + timedelta(seconds=1999), interval=timedelta(seconds=1))
+        generate(window_end=START + timedelta(seconds=2499), interval=timedelta(seconds=1))
+
+
+def test_limit_does_not_count_services_without_snapshots(generate):
+    # 2000 timestamps x 4 services = 8000 IDs; redis-cache would have made it 10000.
+    snapshots = generate(window_end=START + timedelta(seconds=1999), interval=timedelta(seconds=1))
+
+    assert len(snapshots) == 8000
+    assert snapshots[-1].id == f"{INCIDENT_ID}-MET-8000"
 
 
 def test_limit_is_checked_before_building_snapshots(generate, monkeypatch):
@@ -439,7 +468,6 @@ def test_different_incidents_differ_only_in_ids(generate):
 _SUBPROCESS_SCRIPT = """
 import hashlib
 from datetime import UTC, datetime
-from pathlib import Path
 
 from sentinelops.domain.dependency import Dependency
 from sentinelops.domain.service import Service
@@ -447,11 +475,7 @@ from sentinelops.domain.topology import ServiceTopology
 from sentinelops.simulation.metrics.baseline import DEFAULT_HEALTHY_BASELINE
 from sentinelops.simulation.metrics.effects import MetricEffect
 from sentinelops.simulation.metrics.generator import generate_metric_snapshots
-from sentinelops.simulation.metrics.loader import load_metric_definitions
-from sentinelops.simulation.metrics.registry import MetricRegistry
 
-registry = MetricRegistry()
-load_metric_definitions(Path({definitions!r}), registry)
 services = tuple(
     Service(id=i, display_name=i, kind=k)
     for i, k in [
@@ -462,22 +486,30 @@ services = tuple(
         ("redis-cache", "cache"),
     ]
 )
+edges = [
+    ("order-service", "payment-service", "sync_rpc", "hard"),
+    ("order-service", "inventory-service", "sync_rpc", "hard"),
+    ("order-service", "database", "database", "hard"),
+    ("payment-service", "database", "database", "hard"),
+    ("inventory-service", "database", "database", "hard"),
+    ("inventory-service", "redis-cache", "cache", "soft"),
+    ("order-service", "redis-cache", "cache", "soft"),
+]
 topology = ServiceTopology(
     services=services,
-    dependencies=(
-        Dependency(source_id="order-service", target_id="database",
-                   kind="database", criticality="hard"),
+    dependencies=tuple(
+        Dependency(source_id=a, target_id=b, kind=k, criticality=c) for a, b, k, c in edges
     ),
 )
 start = datetime(2026, 12, 3, 10, 0, tzinfo=UTC)
 end = datetime(2026, 12, 3, 12, 0, tzinfo=UTC)
 effects = (
-    MetricEffect(service_id="database", metric_name="active_connections", value=90,
+    MetricEffect(service_id="database", metric_name="db_connection_wait_ms", value=90,
                  start_at=datetime(2026, 12, 3, 10, 30, tzinfo=UTC)),
 )
 snapshots = generate_metric_snapshots(
     incident_id="INC-A1B2C3", window_start=start, window_end=end, topology=topology,
-    registry=registry, baseline=DEFAULT_HEALTHY_BASELINE, effects=effects,
+    baseline=DEFAULT_HEALTHY_BASELINE, effects=effects,
 )
 payload = "\\n".join(s.model_dump_json() for s in snapshots).encode()
 print(hashlib.sha256(payload).hexdigest())
@@ -490,7 +522,7 @@ def _run_with_hash_seed(hash_seed: str) -> str:
         filter(None, [str(BACKEND_DIR / "src"), env.get("PYTHONPATH")])
     )
     result = subprocess.run(
-        [sys.executable, "-c", _SUBPROCESS_SCRIPT.format(definitions=str(DEFINITIONS_PATH))],
+        [sys.executable, "-c", _SUBPROCESS_SCRIPT],
         env=env,
         capture_output=True,
         text=True,
@@ -512,7 +544,7 @@ def test_output_is_identical_across_hash_seeds():
 def _db_effect(**overrides: object) -> MetricEffect:
     data: dict[str, object] = {
         "service_id": "database",
-        "metric_name": "active_connections",
+        "metric_name": "db_connection_wait_ms",
         "value": 90,
         "start_at": START + timedelta(minutes=30),
         "end_at": START + timedelta(minutes=60),
@@ -524,15 +556,15 @@ def _db_effect(**overrides: object) -> MetricEffect:
 def test_effect_applies_only_inside_its_interval(generate):
     snapshots = generate(effects=(_db_effect(),))
     database = {
-        s.timestamp: s.metrics["active_connections"]
+        s.timestamp: s.values[MetricName.DB_CONNECTION_WAIT_MS]
         for s in snapshots
         if s.service_id == "database"
     }
 
-    assert database[START + timedelta(minutes=25)] == 35
-    assert database[START + timedelta(minutes=30)] == 90
-    assert database[START + timedelta(minutes=55)] == 90
-    assert database[START + timedelta(minutes=60)] == 35
+    assert database[START + timedelta(minutes=25)] == 1.0
+    assert database[START + timedelta(minutes=30)] == 90.0
+    assert database[START + timedelta(minutes=55)] == 90.0
+    assert database[START + timedelta(minutes=60)] == 1.0
 
 
 def test_effect_changes_only_its_target_metric(generate):
@@ -542,11 +574,11 @@ def test_effect_changes_only_its_target_metric(generate):
     differing = [
         (h.service_id, name)
         for h, a in zip(healthy, affected, strict=True)
-        for name in h.metrics
-        if h.metrics[name] != a.metrics[name]
+        for name in h.values
+        if h.values[name] != a.values[name]
     ]
 
-    assert set(differing) == {("database", "active_connections")}
+    assert set(differing) == {("database", MetricName.DB_CONNECTION_WAIT_MS)}
     assert len(differing) == 6  # 10:30, 10:35, ..., 10:55
     assert [h.id for h in healthy] == [a.id for a in affected]
 
@@ -554,13 +586,13 @@ def test_effect_changes_only_its_target_metric(generate):
 def test_effects_do_not_change_the_baseline(generate):
     generate(effects=(_db_effect(),))
 
-    assert DEFAULT_HEALTHY_BASELINE.metrics_for("database")["active_connections"] == 35
+    assert DEFAULT_HEALTHY_BASELINE.metrics_for("database")[MetricName.DB_CONNECTION_WAIT_MS] == 1.0
 
 
 def test_effect_order_does_not_change_output(generate):
     effects = (
         _db_effect(),
-        _db_effect(metric_name="pool_timeout_count", value=12),
+        _db_effect(metric_name="db_queries_per_s", value=500),
         _db_effect(service_id="order-service", metric_name="error_rate", value=0.4),
     )
 
@@ -571,18 +603,46 @@ def test_effect_starting_before_window_is_active_from_window_start(generate):
     snapshots = generate(effects=(_db_effect(start_at=START - timedelta(hours=1), end_at=None),))
 
     assert all(
-        s.metrics["active_connections"] == 90 for s in snapshots if s.service_id == "database"
+        s.values[MetricName.DB_CONNECTION_WAIT_MS] == 90.0
+        for s in snapshots
+        if s.service_id == "database"
     )
 
 
-def test_effect_value_is_validated_by_registry(generate):
-    with pytest.raises(MetricValueValidationError, match="exceeds its maximum"):
-        generate(effects=(_db_effect(metric_name="connection_utilisation", value=1.5),))
+def test_effect_value_is_validated_by_snapshot_bounds(generate):
+    with pytest.raises(ValidationError, match="above its maximum"):
+        generate(effects=(_db_effect(metric_name="db_connection_utilisation", value=1.5),))
 
 
-def test_float_effect_on_integer_metric_is_rejected(generate):
-    with pytest.raises(MetricValueValidationError, match="must be an integer"):
-        generate(effects=(_db_effect(value=90.0),))
+def test_fractional_effect_on_count_metric_is_rejected(generate):
+    with pytest.raises(ValidationError, match="must be a whole number"):
+        generate(effects=(_db_effect(metric_name="db_connections_active", value=90.5),))
+
+
+def test_whole_float_effect_on_count_metric_is_accepted(generate):
+    effects = (
+        _db_effect(metric_name="db_connections_active", value=90.0),
+        _db_effect(metric_name="db_connection_utilisation", value=0.9),
+    )
+
+    snapshots = generate(effects=effects)
+    affected = next(
+        s for s in snapshots if s.service_id == "database" and s.timestamp == effects[0].start_at
+    )
+
+    assert affected.values[MetricName.DB_CONNECTIONS_ACTIVE] == 90.0
+    assert affected.values[MetricName.DB_CONNECTION_UTILISATION] == 0.9
+
+
+def test_effect_breaking_utilisation_consistency_is_rejected(generate):
+    # D6: changing active connections alone leaves utilisation at 0.35.
+    with pytest.raises(ValidationError, match="db_connection_utilisation must equal"):
+        generate(effects=(_db_effect(metric_name="db_connections_active", value=90),))
+
+
+def test_effect_on_service_without_snapshots_is_rejected(generate):
+    with pytest.raises(UnknownEffectTargetError, match="redis-cache"):
+        generate(effects=(_db_effect(service_id="redis-cache"),))
 
 
 def test_effect_on_service_outside_topology_is_rejected(generate):
@@ -590,9 +650,9 @@ def test_effect_on_service_outside_topology_is_rejected(generate):
         generate(effects=(_db_effect(service_id="search-service"),))
 
 
-def test_effect_on_unknown_metric_is_rejected(generate):
-    with pytest.raises(UnknownEffectTargetError, match="unknown_metric"):
-        generate(effects=(_db_effect(metric_name="unknown_metric"),))
+def test_effect_on_metric_not_reported_by_service_is_rejected(generate):
+    with pytest.raises(UnknownEffectTargetError, match="error_rate"):
+        generate(effects=(_db_effect(metric_name="error_rate"),))
 
 
 @pytest.mark.parametrize(
@@ -671,7 +731,6 @@ def test_generator_signature_takes_only_observable_inputs():
         "window_start",
         "window_end",
         "topology",
-        "registry",
         "baseline",
         "interval",
         "effects",
@@ -686,12 +745,12 @@ def test_generator_signature_takes_only_observable_inputs():
 # --- No label leakage at runtime --------------------------------------------------
 
 
-def test_generated_evidence_contains_no_scenario_labels(topology, registry):
+def test_generated_evidence_contains_no_scenario_labels(topology):
     scenario = ScenarioDefinition.model_validate_json(SCENARIO_FIXTURE.read_text(encoding="utf-8"))
     effects = (
         MetricEffect(
             service_id="database",
-            metric_name="active_connections",
+            metric_name="db_connection_wait_ms",
             value=99,
             start_at=scenario.window_start + timedelta(minutes=30),
         ),
@@ -703,7 +762,6 @@ def test_generated_evidence_contains_no_scenario_labels(topology, registry):
         window_start=scenario.window_start,
         window_end=scenario.window_end,
         topology=topology,
-        registry=registry,
         baseline=DEFAULT_HEALTHY_BASELINE,
         effects=effects,
     )

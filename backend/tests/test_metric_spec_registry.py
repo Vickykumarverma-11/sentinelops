@@ -30,21 +30,22 @@ A = "applicable"
 N = "not_applicable"
 T = "tbd"
 
-# Written literally from the ADR-013 MetricName table (DOMAIN_MODEL.md §5.6):
-# name: (unit, (minimum, maximum) or None for TBD bounds, application, database, cache)
+# Written literally from the ADR-013 MetricName table (DOMAIN_MODEL.md §5.6), as
+# amended by D11 (minimum 0 for all) and D14 (whole-number counts, max >= 1):
+# name: (unit, (minimum, maximum), whole_number, application, database, cache)
 APPROVED_TABLE = {
-    "request_rate_rps": (None, None, T, T, T),
-    "error_rate": (None, None, A, T, T),
-    "latency_p50_ms": (None, None, T, T, T),
-    "latency_p99_ms": (None, None, A, T, T),
-    "db_connections_active": (None, None, T, A, T),
-    "db_connections_max": (None, None, T, A, T),
-    "db_connection_wait_ms": (None, None, T, A, T),
-    "db_connection_utilisation": ("ratio", (0.0, 1.0), N, A, N),
-    "db_queries_per_s": ("queries/s", (0.0, None), N, A, N),
-    "cache_hit_ratio": (None, None, T, T, T),
-    "cache_connection_errors_per_s": (None, None, T, T, T),
-    "cache_fallback_requests_per_s": ("req/s", (0.0, None), A, N, N),
+    "request_rate_rps": (None, (0.0, None), False, T, T, T),
+    "error_rate": (None, (0.0, None), False, A, T, T),
+    "latency_p50_ms": (None, (0.0, None), False, T, T, T),
+    "latency_p99_ms": (None, (0.0, None), False, A, T, T),
+    "db_connections_active": (None, (0.0, None), True, T, A, T),
+    "db_connections_max": (None, (1.0, None), True, T, A, T),
+    "db_connection_wait_ms": (None, (0.0, None), False, T, A, T),
+    "db_connection_utilisation": ("ratio", (0.0, 1.0), False, N, A, N),
+    "db_queries_per_s": ("queries/s", (0.0, None), False, N, A, N),
+    "cache_hit_ratio": (None, (0.0, None), False, T, T, T),
+    "cache_connection_errors_per_s": (None, (0.0, None), False, T, T, T),
+    "cache_fallback_requests_per_s": ("req/s", (0.0, None), False, A, N, N),
 }
 
 
@@ -52,7 +53,7 @@ def _spec(**overrides: object) -> MetricSpec:
     data: dict[str, object] = {
         "name": MetricName.ERROR_RATE,
         "unit": None,
-        "bounds": None,
+        "bounds": MetricBounds(minimum=0.0),
         "application": Applicability.TBD,
         "database": Applicability.TBD,
         "cache": Applicability.TBD,
@@ -71,18 +72,16 @@ def test_registry_covers_every_metric_name_once_in_declaration_order():
 
 @pytest.mark.parametrize("name", list(APPROVED_TABLE))
 def test_registry_matches_approved_table(name):
-    unit, bounds, application, database, cache = APPROVED_TABLE[name]
+    unit, bounds, whole_number, application, database, cache = APPROVED_TABLE[name]
     spec = METRIC_REGISTRY.get(name)
 
     assert spec.unit == unit
-    if bounds is None:
-        assert spec.bounds is None
-    else:
-        assert (spec.bounds.minimum, spec.bounds.maximum) == bounds
+    assert (spec.bounds.minimum, spec.bounds.maximum) == bounds
+    assert spec.whole_number is whole_number
     assert (spec.application, spec.database, spec.cache) == (application, database, cache)
 
 
-def test_only_r1_metrics_have_documented_unit_and_bounds():
+def test_only_r1_metrics_have_documented_units():
     documented = {spec.name for spec in METRIC_REGISTRY.specs if spec.unit is not None}
 
     assert documented == {
@@ -90,8 +89,33 @@ def test_only_r1_metrics_have_documented_unit_and_bounds():
         MetricName.DB_QUERIES_PER_S,
         MetricName.CACHE_FALLBACK_REQUESTS_PER_S,
     }
+
+
+def test_every_metric_is_non_negative_by_registry_metadata():
+    # D11 / issue D: explicit validity metadata, not a hidden rule.
     for spec in METRIC_REGISTRY.specs:
-        assert (spec.unit is None) == (spec.bounds is None)
+        assert spec.bounds.minimum is not None, spec.name
+        assert spec.bounds.minimum >= 0.0, spec.name
+
+
+def test_only_utilisation_has_a_documented_maximum():
+    with_maximum = {s.name for s in METRIC_REGISTRY.specs if s.bounds.maximum is not None}
+
+    assert with_maximum == {MetricName.DB_CONNECTION_UTILISATION}
+
+
+def test_only_connection_counts_are_whole_numbers():
+    whole = {spec.name for spec in METRIC_REGISTRY.specs if spec.whole_number}
+
+    assert whole == {MetricName.DB_CONNECTIONS_ACTIVE, MetricName.DB_CONNECTIONS_MAX}
+
+
+def test_connections_max_minimum_encodes_positive_whole_number():
+    # D14: whole and > 0 is recorded as minimum 1.
+    spec = METRIC_REGISTRY.get(MetricName.DB_CONNECTIONS_MAX)
+
+    assert spec.whole_number is True
+    assert spec.bounds.minimum == 1.0
 
 
 def test_fallback_metric_requires_cache_dependency():
@@ -122,6 +146,7 @@ def test_spec_has_no_healthy_range_field():
         "database",
         "cache",
         "requires_dependency_kind",
+        "whole_number",
     }
     assert set(MetricBounds.model_fields) == {"minimum", "maximum"}
 
@@ -286,6 +311,22 @@ def test_registry_rejects_non_spec_items_and_extra_fields():
 def test_invalid_spec_is_rejected(overrides):
     with pytest.raises(ValidationError):
         _spec(**overrides)
+
+
+@pytest.mark.parametrize("value", ["yes", 1, None])
+def test_whole_number_must_be_a_bool(value):
+    with pytest.raises(ValidationError):
+        _spec(whole_number=value)
+
+
+def test_whole_number_defaults_to_false():
+    assert _spec().whole_number is False
+
+
+def test_bounds_cannot_be_none():
+    # D11: every metric carries explicit validity bounds.
+    with pytest.raises(ValidationError):
+        _spec(bounds=None)
 
 
 def test_unit_and_bounds_are_required_fields():

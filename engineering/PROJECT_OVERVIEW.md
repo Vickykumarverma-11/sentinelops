@@ -52,24 +52,39 @@ baseline before introducing an LLM.
 
 15-day MVP development target.
 
-## Current Status (2026-12-02)
+## Current Status
 
 Phase 1 (architecture and domain contracts) is approved. See
-`docs/architecture/DOMAIN_MODEL.md` v0.3 and ADR-001 to ADR-012.
+`docs/architecture/DOMAIN_MODEL.md` v0.3 and ADR-001 to ADR-013. Implementation
+is part-way through the ADR-013 metric migration (M1–M4 implemented; M5–M7
+planned). The latest verified test results, with dates, are in
+`engineering/TEST_RESULTS.md` (1226 tests passing at the M4 verification,
+2026-12-04).
 
-**Implemented and tested** (`backend/src/sentinelops/`, 554 tests):
+**Implemented and tested** (`backend/src/sentinelops/`):
 
 - `Service`, `Dependency`, `ServiceTopology` (approved E1–E7 topology)
 - `Incident` with UTC window validation and lifecycle transitions
 - Identifier and datetime types; domain errors
-- Evidence: shared `Evidence` base, `LogEvent`, `HealthCheckResult`
-- Topology-aware health-check validation
+- Evidence: shared `Evidence` base, `LogEvent`, `HealthCheckResult`,
+  `MetricSnapshot` (`values: Mapping[MetricName, float]`)
+- `MetricName` and the domain metric registry (units, validity bounds,
+  applicability by service kind)
+- Topology-aware validation of health checks and of metric snapshots
+  (applicability, cache-dependency rule, missing and unexpected metrics)
+- Scenario definitions, scenario registry and deterministic fixture loading
+- Deterministic metric snapshot generation from a designed healthy baseline
+  (`healthy-baseline-v2`) and generic metric effects
+- Import-boundary test (T1) for the DOMAIN_MODEL §2.2 layer rules
 
 **Not implemented yet:**
 
-- `MetricSnapshot`, `RootCause`, `InvestigationResult`, `InvestigationTrace`
-- Sealed evidence store and canonical fingerprint
-- Incident simulator, scenarios and `GroundTruth`
+- Remaining metric metadata (ADR-013 M5: TBD applicability, units, upper
+  bounds); retirement of the old simulation metric registry (M6); scenario
+  fault parameters (M7)
+- `RootCause`, `InvestigationResult`, `InvestigationTrace`
+- Sealed evidence store and canonical serialization / fingerprint
+- Log and health-check generation, `GroundTruth`
 - Diagnostic tools, rules-based baseline and evidence validator
 - LangGraph AI investigator
 - Remediation, evaluation framework, API and UI

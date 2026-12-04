@@ -5,7 +5,8 @@ Exactly the MVP ``MetricName`` set of ADR-013. Not included:
 - ``cpu_utilization`` and ``memory_utilization``: deferred from the MVP (D8).
 - ``pool_timeout_count``, ``query_latency_ms`` and the cache ``availability`` /
   ``latency_ms`` metrics: not part of the contract (D4).
-- ``payment_failure_rate``: unresolved (Q-M5); not mapped to any member here.
+- ``payment_failure_rate``: dropped (D13); payment-service failures are reported
+  through ``error_rate``.
 """
 
 from enum import StrEnum

@@ -67,3 +67,46 @@ class UnknownDependencyEdgeError(HealthCheckTopologyError):
             service_id,
             target_service_id,
         )
+
+
+class MetricApplicabilityError(DomainError):
+    """Raised when metric names do not match what the topology says a service reports.
+
+    Carries the service and the offending metric names (string values, in
+    ``MetricName`` declaration order, unknown names last and sorted), so callers
+    can report the problem without parsing the message (ADR-013 D10, D17).
+    """
+
+    def __init__(self, message: str, service_id: str, metric_names: tuple[str, ...]) -> None:
+        self.service_id = service_id
+        self.metric_names = metric_names
+        super().__init__(message)
+
+
+class UnknownMetricServiceError(MetricApplicabilityError):
+    """The service a metric snapshot belongs to is not part of the topology."""
+
+    def __init__(self, service_id: str) -> None:
+        super().__init__(f"Metric service does not exist in topology: {service_id}", service_id, ())
+
+
+class UnexpectedMetricsError(MetricApplicabilityError):
+    """Metrics that are not documented as applicable to the service (including TBD)."""
+
+    def __init__(self, service_id: str, metric_names: tuple[str, ...]) -> None:
+        super().__init__(
+            f"Metrics not applicable to service '{service_id}': {list(metric_names)}",
+            service_id,
+            metric_names,
+        )
+
+
+class MissingApplicableMetricsError(MetricApplicabilityError):
+    """Applicable metrics that the service did not report."""
+
+    def __init__(self, service_id: str, metric_names: tuple[str, ...]) -> None:
+        super().__init__(
+            f"Missing applicable metrics for service '{service_id}': {list(metric_names)}",
+            service_id,
+            metric_names,
+        )

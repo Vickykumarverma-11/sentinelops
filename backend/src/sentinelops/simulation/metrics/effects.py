@@ -21,13 +21,12 @@ from pydantic import (
     BaseModel,
     BeforeValidator,
     ConfigDict,
-    Strict,
-    StringConstraints,
     model_validator,
 )
 
 from sentinelops.domain.datetimes import UtcDatetime
 from sentinelops.domain.identifiers import ServiceId
+from sentinelops.domain.metric_name import MetricName
 
 
 class MetricEffectError(Exception):
@@ -38,22 +37,45 @@ class OverlappingMetricEffectsError(MetricEffectError):
     """Raised when two effects target the same metric over overlapping intervals."""
 
 
-def _require_metric_value(value: object) -> int | float:
-    """Accept only non-negative finite ints and floats (no bool, str or Decimal)."""
+def _require_metric_value(value: object) -> float:
+    """Accept only non-negative finite ints and floats (no bool, str or Decimal).
+
+    Accepted values are stored as ``float``, like snapshot values (ADR-013 D12).
+    Bounds, whole numbers and consistency are checked by ``MetricSnapshot`` when
+    the effect is applied.
+    """
 
     if isinstance(value, bool) or not isinstance(value, (int, float)):
         raise ValueError("effect value must be an integer or float")
 
-    if isinstance(value, float) and not math.isfinite(value):
+    try:
+        number = float(value)
+    except OverflowError:
+        # An int too large for a float (e.g. 10**400); same message as non-finite floats.
+        raise ValueError("effect value must be finite") from None
+
+    if not math.isfinite(number):
         raise ValueError("effect value must be finite")
 
-    if value < 0:
+    if number < 0:
         raise ValueError("effect value cannot be negative")
+
+    return number
+
+
+EffectValue = Annotated[float, BeforeValidator(_require_metric_value)]
+
+
+def _require_str(value: object) -> object:
+    """Reject non-strings before enum validation, which would decode ``bytes`` (BUG-001)."""
+
+    if not isinstance(value, str):
+        raise ValueError("metric_name must be a string")
 
     return value
 
 
-EffectValue = Annotated[int | float, BeforeValidator(_require_metric_value)]
+EffectMetricName = Annotated[MetricName, BeforeValidator(_require_str)]
 
 
 class MetricEffect(BaseModel):
@@ -65,7 +87,7 @@ class MetricEffect(BaseModel):
     model_config = ConfigDict(frozen=True, extra="forbid")
 
     service_id: ServiceId
-    metric_name: Annotated[str, Strict(), StringConstraints(min_length=1, max_length=100)]
+    metric_name: EffectMetricName
     value: EffectValue
     start_at: UtcDatetime
     end_at: UtcDatetime | None = None
@@ -124,9 +146,9 @@ def validate_metric_effects(effects: tuple[MetricEffect, ...]) -> None:
 def apply_metric_effects(
     service_id: str,
     timestamp: datetime,
-    metrics: Mapping[str, int | float],
+    metrics: Mapping[MetricName, float],
     effects: tuple[MetricEffect, ...],
-) -> Mapping[str, int | float]:
+) -> Mapping[MetricName, float]:
     """Return a read-only copy of ``metrics`` with the active effects applied.
 
     ``metrics`` is not modified. ``effects`` must already have passed

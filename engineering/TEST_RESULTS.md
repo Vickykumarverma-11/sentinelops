@@ -532,3 +532,131 @@ generator SHA-256).
 | `git diff --check` (repo root) | no output, exit 0. The 4 new untracked files were scanned separately for trailing whitespace: 0 matches. |
 
 Total 1034 = 947 + 87.
+
+---
+
+## 2026-12-04 — M4: metric validation and registry integration
+
+Commands run from `backend/` (`../.venv/bin/...`), plus `git diff --check` from
+the repository root. Environment: Python 3.13.18, pydantic 2.14.4.
+
+**Baseline before changes:** `pytest -q` 1034 passed; `ruff check .` passed; 59 files already formatted; `git diff --check` clean.
+
+**Tests written first, run against the unchanged code**
+(`pytest -q --continue-on-collection-errors`):
+
+- **137 failed, 879 passed.**
+- 3 modules could not be collected, because the new errors and functions did
+  not exist yet: `test_metric_snapshot_topology.py`, `test_metric_baseline.py`
+  and `test_metric_generator.py`.
+
+**Implementation in steps (targeted runs):**
+
+| Step | Command | Result |
+|---|---|---|
+| Registry metadata (D11, D14) | `pytest -q tests/test_metric_spec_registry.py tests/test_metric_name.py` | 96 passed |
+| Snapshot model | `pytest -q tests/test_metric_snapshot.py tests/test_evidence.py tests/test_evidence_mutation_safety.py` | 164 passed |
+| Topology validator | `pytest -q tests/test_metric_snapshot_topology.py tests/test_health_check_validation.py` | 77 passed |
+| Effects + old registry | `pytest -q tests/test_metric_effects.py tests/test_metric_registry.py` | first run **1 failed** (`bytes-metric-name`: lax enum validation decoded bytes); after the string check, `test_metric_effects.py` 47 passed |
+| Baseline | `pytest -q tests/test_metric_baseline.py` | 43 passed |
+| Generator | `pytest -q tests/test_metric_generator.py` | 89 passed |
+
+**First lint run:** 3 errors:
+
+- E501 in the generator docstring;
+- E501 in `test_metric_snapshot_topology.py`;
+- I001 in `test_metric_generator.py`.
+
+`ruff format --check` reported 4 files that would be reformatted. Fixed by
+re-wrapping the docstring, `ruff check --fix --select I` and `ruff format .`
+(4 files reformatted, layout only).
+
+**Checks that the tests can fail (manual; not in the suite).**
+
+- Each mutation was applied to the source and run against the four metric test
+  files, then the file was restored from a copy.
+- The final full suite run below confirms that every file was restored.
+
+| Mutation | Result |
+|---|---|
+| D5 cache-dependency condition dropped | 47 failed |
+| TBD treated as applicable | 76 failed |
+| Missing-metric check removed | 10 failed |
+| Utilisation consistency check removed | 3 failed |
+| Whole-number check removed | 8 failed |
+| Minimum bound check removed | 18 failed |
+| `int` not normalised to `float` | 3 failed |
+| D16 skip removed (all services emit) | 36 failed |
+
+**Generator fingerprint.**
+
+- Scratch script, not in the suite. It covers the approved topology,
+  `INC-A1B2C3`, 10:00–12:00 UTC, a 5-minute interval and no effects.
+- SHA-256 is taken over the newline-joined `model_dump_json()`.
+- This hash method differs from the M2 script, so it is not comparable with `e98023dc…`.
+
+| | Before M4 | After M4 (two runs, identical) |
+|---|---|---|
+| Snapshots | 125 (`MET-0001`…`MET-0125`) | 100 (`MET-0001`…`MET-0100`) |
+| Services | 5 | 4 (`redis-cache` has none, D16) |
+| Payload SHA-256 | `7c43e27182b45ae524a676091302951192d6065e7faffd7b4775bca0d45bd717` | `c5fd56eae757867af2c5d1d3752dfcb6638be39610e382861fe59ed1946bd4bf` |
+| (timestamp, service) SHA-256 | `4a1cd2aa…` | `c91b9e61…`, equal to the before-sequence with `redis-cache` rows removed |
+
+**Domain import isolation:** importing `sentinelops.domain.metric_snapshot`
+loads only `sentinelops.domain.*` modules (9 modules).
+
+**Final run (latest verified result):**
+
+| Command | Result |
+|---|---|
+| `pytest -q` on the 10 metric test files | 508 passed in 1.00s |
+| `pytest -q tests/test_import_boundaries.py tests/test_evidence.py tests/test_evidence_mutation_safety.py` | 128 passed (T1: 0 violations) |
+| `pytest -q` | **1205 passed in 1.31s** |
+| `ruff check .` | All checks passed! |
+| `ruff format --check .` | **60 files already formatted** |
+| `git diff --check` (repo root) | no output, exit 0. The new untracked `tests/test_metric_snapshot_topology.py` was scanned separately for trailing whitespace: 0 matches. |
+
+Total 1205 = 1034 + 171. Current per-file counts:
+
+- metric_snapshot 119;
+- metric_snapshot_topology 48 (new);
+- metric_spec_registry 75;
+- metric_baseline 43;
+- metric_effects 47;
+- metric_generator 89;
+- metric_registry 30;
+- evidence 18;
+- evidence_mutation_safety 27.
+
+---
+
+## 2026-12-04 — M4 audit fixes
+
+Commands run from `backend/`, plus `git diff --check` from the repository root.
+Environment unchanged. Baseline: 1205 passed (M4).
+
+**Regression tests first** (`pytest -q` on the 5 affected test files, unchanged code): **12 failed, 355 passed**.
+
+- 1 failure: M1 (`OverflowError` instead of `ValidationError`).
+- 4 failures: non-`str` service IDs (L5).
+- 6 failures: invalid name collections (L5).
+- 1 failure: unknown baseline service (L6).
+
+After the fixes: 367 passed in the same files.
+
+**First format check:** 3 files would be reformatted. `ruff format .`
+reformatted them, layout only.
+
+**Final run (latest verified result):**
+
+| Command | Result |
+|---|---|
+| `pytest -q` on 13 metric, evidence and health-check validation test files | 603 passed in 1.06s |
+| `pytest -q tests/test_import_boundaries.py tests/test_metric_generator.py::test_output_is_identical_across_hash_seeds` | 84 passed (T1: 0 violations; hash seeds 0, 1, 12345 give the same output) |
+| Generator fingerprint script, two runs | 100 snapshots, SHA-256 `c5fd56eae757867af2c5d1d3752dfcb6638be39610e382861fe59ed1946bd4bf` both times, unchanged from M4 |
+| `pytest -q` | **1226 passed in 1.37s** |
+| `ruff check .` | All checks passed! |
+| `ruff format --check .` | **60 files already formatted** |
+| `git diff --check` (repo root) | no output, exit 0. Untracked `tests/test_metric_snapshot_topology.py`: 0 trailing-whitespace lines. |
+
+Total 1226 = 1205 + 21.

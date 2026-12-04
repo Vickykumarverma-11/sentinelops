@@ -22,7 +22,7 @@ Planned investigator: [`docs/architecture/AI_INVESTIGATOR.md`](../docs/architect
 | 010 | HealthCheckResult evidence type | **Accepted** (review Q3) · field design Proposed |
 | 011 | Investigation outcome separate from root cause; validation rejection | **Accepted** (requirement + R2) |
 | 012 | LangGraph AI investigator architecture (planned) | Single-agent direction **Accepted** (2026-12-02) · MVP workflow defaults **Accepted** (2026-12-03) · detailed design Proposed · implementation not started |
-| 013 | Metric contract reconciliation | D1–D9 **Accepted** (2026-12-04) · applicability TBDs and Q-M1–Q-M8 unresolved · migration M1–M7 not started |
+| 013 | Metric contract reconciliation | D1–D9 **Accepted** (2026-12-04) · D10–D18 (Q-M2–Q-M6, Q-M8, issues A–D) **Accepted** (2026-12-04) · Q-M1, Q-M7 and the rest of Q-M3 unresolved · M1–M4 implemented · M5–M7 planned |
 
 ---
 
@@ -357,9 +357,10 @@ Planned investigator: [`docs/architecture/AI_INVESTIGATOR.md`](../docs/architect
   | Part | Status |
   |---|---|
   | Decisions D1–D9 | **Accepted** (2026-12-04, developer instruction) |
-  | Applicability entries marked **TBD** in the MetricName table | **Unresolved** — need developer approval |
-  | Open questions Q-M1 to Q-M8 | **Unresolved** |
-  | Migration M1–M7 | **Planned. Not started.** The current code does **not** conform to this ADR. |
+  | Decisions D10–D18 (answers to Q-M2, Q-M3, Q-M4, Q-M5, Q-M6, Q-M8 and issues A–D) | **Accepted** (2026-12-04, developer approval before M4) |
+  | Applicability entries marked **TBD** in the MetricName table | **Unresolved** (Q-M1, deferred to M5). Treated as undocumented: not applicable to any snapshot until decided. |
+  | Open questions | Q-M1 and Q-M7 **unresolved**; Q-M3 resolved for lower bounds only, units and upper bounds of nine metrics still open. Q-M2, Q-M4, Q-M5, Q-M6, Q-M8 **resolved**. |
+  | Migration | M1–M3 done (commits `7a239b6`, `e360a1a`, `cc76943`). M4 implemented 2026-12-04 (rescoped by D17). M5–M7 planned. |
 
 - **Context:**
   - The metric code was built in `sentinelops.simulation.metrics`: commit `235a602` plus uncommitted work from 2026-12-03/04.
@@ -420,6 +421,24 @@ Planned investigator: [`docs/architecture/AI_INVESTIGATOR.md`](../docs/architect
     - The package copy `backend/src/sentinelops/simulation/scenarios/database_connection_exhaustion/scenario.json` parses to identical JSON (only whitespace differs) and is removed in M6.
     - Both `metric_definitions.json` copies are retired in M6, not moved.
 
+- **Decision (Accepted 2026-12-04, developer approval before M4):**
+  - **D10 — Completeness (Q-M2).** A snapshot must contain **every** metric documented as applicable to its service, and nothing else. Missing applicable metrics and unexpected metrics are both rejected. A metric whose applicability for the service's kind is TBD counts as unexpected.
+  - **D11 — Documented metadata only (Q-M3, issue D).**
+    - Units, bounds and applicability come only from approved documents and approved decisions. Nothing is inferred.
+    - **All 12 metrics are non-negative.** This is explicit validity metadata in the registry (`minimum = 0`), not a separate hidden rule.
+    - Upper bounds: only `db_connection_utilisation` (≤ 1) is documented. Units are documented only for the three R1 metrics. The remaining units and upper bounds stay open (rest of Q-M3, M5).
+  - **D12 — Numeric input (Q-M4).** `int` and `float` are accepted and stored as `float`. `bool`, `str`, `Decimal`, NaN, +inf and −inf are rejected. Keys must be `MetricName` members or their exact string values.
+  - **D13 — `payment_failure_rate` dropped (Q-M5).** Payment-service failures are reported through `error_rate`, with the log `error_type` as the discriminator (DOMAIN_MODEL §3.4).
+  - **D14 — Connection counts (Q-M6).**
+    - `db_connections_active` and `db_connections_max` are whole-number counts (explicit `whole_number` registry metadata).
+    - `db_connections_max > 0`. For a whole number this is recorded as the validity bound `minimum = 1`.
+    - `0 ≤ db_connections_active ≤ db_connections_max` (the bound plus the D6 rule).
+  - **D15 — Healthy baseline v2 (Q-M8).** `healthy-baseline-v2` replaces v1. Its values are **designed simulation values, not measured production values**. Table in DOMAIN_MODEL §5.6.
+  - **D16 — No snapshot without applicable metrics (issue A).** A service with no documented applicable metric gets **no** metric snapshot from the generator. In the approved topology that is `redis-cache`. No cache metric is invented to fill the gap. Ordering (timestamp, then service ID) and the single per-incident MET sequence are unchanged for the snapshots that are generated.
+  - **D17 — Applicability validation moves into M4 (issue B).** Topology-aware validation (applicability by kind, the D5 cache-dependency condition, completeness and unexpected metrics) is implemented in M4, in `evidence/validation.py`. Snapshot-only rules (D3, D6, D11, D12, D14) stay in the domain model. The two layers stay separate.
+  - **D18 — Generator and baseline migrate in M4 (issue C).** They use the domain contract. Obsolete validation calls on the simulation `MetricRegistry` are removed. The simulation registry, loader and JSON definitions are physically retired in M6 as planned.
+  - **Q-M7 direction (not a full decision).** Validity bounds stay separate from healthy operating thresholds. The evidence validator must not derive healthy thresholds from hidden `GroundTruth` (the §3.3 thresholds live in scenario configuration). Observable pre-incident samples are to be investigated later.
+
 - **Name mapping (current implementation → contract).** No code is changed by this ADR; renames happen in M4.
 
   | Current (service) | Contract | Basis |
@@ -432,42 +451,42 @@ Planned investigator: [`docs/architecture/AI_INVESTIGATOR.md`](../docs/architect
   | `hit_rate` | `cache_hit_ratio` | §5.6 |
   | `fallback_request_rate` (redis-cache) | `cache_fallback_requests_per_s` (application services with a cache dependency) | ADR-004 R1, §3.5, D5 |
   | `pool_timeout_count`, `query_latency_ms`, `availability`, `latency_ms` | none | D4 |
-  | `payment_failure_rate` | **unresolved** (Q-M5) | not in D4; §3.4 describes payment failure through `error_rate` plus the log `error_type` |
+  | `payment_failure_rate` | `error_rate` on payment-service; the separate metric is dropped | D13 (Q-M5); §3.4 describes payment failure through `error_rate` plus the log `error_type` |
   | — (missing) | `db_connections_max`, `db_connection_wait_ms`, `db_queries_per_s`, `cache_connection_errors_per_s`, `latency_p50_ms`, `latency_p99_ms` | §5.6, §3.4, ADR-004 R1 |
 
 - **MetricName MVP set and applicability.**
   - **What the cells mean:**
     - *Documented*: the cell cites the approved text.
     - *No (§5.6)*: the R1 table limits that metric to one kind.
-    - **TBD**: the documents do not decide. It does **not** mean "not applicable".
-  - **Units and bounds:** documented only for the three R1 metrics. The others are TBD (Q-M3).
+    - **TBD**: the documents do not decide. It does **not** mean "not applicable". Until decided, a TBD metric may not appear in a snapshot for that kind (D10).
+  - **Units and bounds:** units are documented only for the three R1 metrics; the others are TBD (rest of Q-M3). Every metric has minimum 0 (D11). Upper bounds are TBD except for `db_connection_utilisation`.
 
-  | MetricName | Unit / bounds | application | database | cache |
-  |---|---|---|---|---|
-  | `request_rate_rps` | TBD | TBD | TBD | TBD |
-  | `error_rate` | TBD | Documented (§3.3 caller error_rate; §3.4 order, payment, inventory) | TBD | TBD |
-  | `latency_p50_ms` | TBD | TBD | TBD | TBD |
-  | `latency_p99_ms` | TBD | Documented (§3.3 classification; §3.4 regression on order/payment/inventory; inventory/order latency during redis outage) | TBD (§3.4 says "database: … latency up" but names no metric) | TBD |
-  | `db_connections_active` | TBD | TBD | Documented (§3.4, §3.5, T7.1) | TBD |
-  | `db_connections_max` | TBD | TBD | Documented (§3.4 exhaustion signal; §3.5 `active / max`) | TBD |
-  | `db_connection_wait_ms` | TBD | TBD | Documented (§3.4) | TBD |
-  | `db_connection_utilisation` | ratio, 0–1 (§5.6) | No (§5.6) | Documented (§5.6) | No (§5.6) |
-  | `db_queries_per_s` | queries/s, ≥ 0 (§5.6) | No (§5.6) | Documented (§5.6) | No (§5.6) |
-  | `cache_hit_ratio` | TBD | TBD | TBD | TBD (§3.2 gives hit ratio as edge configuration, not as a metric on a service) |
-  | `cache_connection_errors_per_s` | TBD | TBD | TBD | TBD (§3.4 lists it as a redis-outage root-cause signal without saying which service reports it) |
-  | `cache_fallback_requests_per_s` | req/s, ≥ 0 (§5.6) | Documented (§5.6), only with a cache dependency (D5) | No (§5.6) | No (§5.6) |
+  | MetricName | Unit | Validity bounds | application | database | cache |
+  |---|---|---|---|---|---|
+  | `request_rate_rps` | TBD | ≥ 0 (D11); max TBD | TBD | TBD | TBD |
+  | `error_rate` | TBD | ≥ 0 (D11); max TBD | Documented (§3.3 caller error_rate; §3.4 order, payment, inventory) | TBD | TBD |
+  | `latency_p50_ms` | TBD | ≥ 0 (D11); max TBD | TBD | TBD | TBD |
+  | `latency_p99_ms` | TBD | ≥ 0 (D11); max TBD | Documented (§3.3 classification; §3.4 regression on order/payment/inventory; inventory/order latency during redis outage) | TBD (§3.4 says "database: … latency up" but names no metric) | TBD |
+  | `db_connections_active` | TBD | ≥ 0, whole number (D11, D14); ≤ max via D6 | TBD | Documented (§3.4, §3.5, T7.1) | TBD |
+  | `db_connections_max` | TBD | ≥ 1, whole number (D14: whole and > 0) | TBD | Documented (§3.4 exhaustion signal; §3.5 `active / max`) | TBD |
+  | `db_connection_wait_ms` | TBD | ≥ 0 (D11); max TBD | TBD | Documented (§3.4) | TBD |
+  | `db_connection_utilisation` | ratio | 0–1 (§5.6) | No (§5.6) | Documented (§5.6) | No (§5.6) |
+  | `db_queries_per_s` | queries/s | ≥ 0 (§5.6) | No (§5.6) | Documented (§5.6) | No (§5.6) |
+  | `cache_hit_ratio` | TBD | ≥ 0 (D11); max TBD | TBD | TBD | TBD (§3.2 gives hit ratio as edge configuration, not as a metric on a service) |
+  | `cache_connection_errors_per_s` | TBD | ≥ 0 (D11); max TBD | TBD | TBD | TBD (§3.4 lists it as a redis-outage root-cause signal without saying which service reports it) |
+  | `cache_fallback_requests_per_s` | req/s | ≥ 0 (§5.6) | Documented (§5.6), only with a cache dependency (D5) | No (§5.6) | No (§5.6) |
 
   Deferred (D8): `cpu_utilization`, `memory_utilization`.
 
-- **Open questions (unresolved; need approval):**
-  - **Q-M1 — Applicability TBDs.** Every TBD cell in the applicability columns above.
-  - **Q-M2 — Completeness.** Must a snapshot contain **every** metric applicable to its service, or is any non-empty subset valid? §5.6 requires only "non-empty". The current simulation registry requires completeness.
-  - **Q-M3 — Units and bounds** for the nine metrics that aren't from R1.
-  - **Q-M4 — Integer input.** Under "float-only", is a Python `int` rejected, or accepted and stored as `float`? Precedent: `HealthCheckResult.response_time_ms` accepts `int` and stores `float` (BUG-003).
-  - **Q-M5 — `payment_failure_rate`.** Map it to `error_rate`, or drop it?
-  - **Q-M6 — Connection counts.** Must `db_connections_max` be > 0, which the utilisation ratio requires? Must the connection counts be whole numbers?
-  - **Q-M7 — "Normal bounds".** §5.4.1 accepts "the dependency's own `MetricSnapshot` within normal bounds" as healthy evidence. No document defines "normal bounds". Registry bounds are validity bounds, not healthy ranges.
-  - **Q-M8 — Healthy baseline.** The approved healthy baseline (`healthy-baseline-v1`, 2026-12-04) uses the current names. Values for the new metrics, and p50/p99 values in place of p95, need approval before M4.
+- **Open questions:**
+  - **Q-M1 — Applicability TBDs.** *Unresolved; deferred to M5.* Every TBD cell in the applicability columns above.
+  - **Q-M2 — Completeness.** *Resolved by D10.*
+  - **Q-M3 — Units and bounds** for the nine metrics that aren't from R1. *Partly resolved:* minimum 0 for all (D11), count rules (D14). Units and upper bounds remain open for M5.
+  - **Q-M4 — Integer input.** *Resolved by D12.*
+  - **Q-M5 — `payment_failure_rate`.** *Resolved by D13 (dropped).*
+  - **Q-M6 — Connection counts.** *Resolved by D14.*
+  - **Q-M7 — "Normal bounds".** *Unresolved.* §5.4.1 accepts "the dependency's own `MetricSnapshot` within normal bounds" as healthy evidence. No document defines "normal bounds". Registry bounds are validity bounds, not healthy ranges. Direction recorded above: no thresholds from `GroundTruth`; investigate observable pre-incident samples.
+  - **Q-M8 — Healthy baseline.** *Resolved by D15.*
 
 - **Migration (planned; each step is separately reviewed and must keep the suite passing):**
 
@@ -476,8 +495,8 @@ Planned investigator: [`docs/architecture/AI_INVESTIGATOR.md`](../docs/architect
   | M1 | T1 import-boundary test (AST check of the DOMAIN_MODEL §2.2 table). Test only. |
   | M2 | Move `MetricSnapshot` unchanged to `domain/metric_snapshot.py`. Update imports. Extend the evidence identity and immutability tests to MET. No behaviour change. |
   | M3 | Add the domain `MetricName` enum and registry (unit, bounds, applicable kinds) for approved entries. Additive and unused at first. |
-  | M4 | Migrate `MetricSnapshot` to `values: Mapping[MetricName, float]`, with non-empty validation and the D6 consistency rules. Migrate the generator, baseline, effects and tests in the same step. Needs Q-M2 to Q-M4, Q-M6 and Q-M8. |
-  | M5 | Applicability validation by kind (cross-object validator in `evidence/validation.py`, including the D5 condition), plus T2. Needs Q-M1. |
+  | M4 | *Rescoped by D17 (2026-12-04).* Migrate `MetricSnapshot` to `values: Mapping[MetricName, float]` with the snapshot-only rules (non-empty, D6, D11, D12, D14). Add registry metadata for D11 and D14. Add the topology-aware validator in `evidence/validation.py`: applicability by kind for documented cells, the D5 condition, completeness and unexpected metrics (D10). Migrate the generator, baseline (D15, D16), effects and tests in the same step (D18). |
+  | M5 | *Rescoped by D17.* Resolve the remaining metadata: Q-M1 applicability TBDs, the rest of Q-M3 (units, upper bounds), and the Q-M7 healthy-range approach. Add T2. Applying newly documented applicability is then a registry data change, not new validation logic. |
   | M6 | Retire both `metric_definitions.json` copies, the JSON loader, and the simulation `MetricRegistry` / `MetricDefinition`. Remove the duplicate package `scenario.json` (D9). |
   | M7 | Scenario-specific fault parameters. |
 
@@ -494,6 +513,8 @@ Planned investigator: [`docs/architecture/AI_INVESTIGATOR.md`](../docs/architect
   - Test T7 and the §3.3 p99 health classification become expressible.
   - The renames must land **before** the sealed `EvidenceStore` and canonical serialization (§6.3, §6.5). Otherwise each rename would need a `schema_version` bump and would change fingerprints.
   - Until M4, DOMAIN_MODEL §5.6 describes the approved contract, **not** the code (risk R14).
+  - D16 means `redis-cache` has no metric evidence until Q-M1 documents a cache metric. Redis liveness remains observable through `HealthCheckResult` (§3.4).
+  - The generator's output changes intentionally in M4 (names, values, no `redis-cache` snapshots). Its fingerprint is re-recorded in TEST_RESULTS.
 
 ## ADR — Deterministic and Atomic Scenario Fixture Loading
 

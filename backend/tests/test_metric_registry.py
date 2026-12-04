@@ -1,8 +1,5 @@
-from datetime import UTC, datetime
-
 import pytest
 
-from sentinelops.domain.metric_snapshot import MetricSnapshot
 from sentinelops.simulation.metrics.definitions import (
     MetricDefinition,
     MetricValueType,
@@ -322,128 +319,10 @@ def test_sealing_registry_twice_is_safe(definition):
     assert registry.get("database", "connection_utilisation") == metric_definition
 
 
-def test_valid_metric_snapshot_is_accepted():
-    registry = MetricRegistry()
-
-    registry.register(
-        MetricDefinition(
-            name="connection_utilisation",
-            service_id="database",
-            value_type=MetricValueType.NUMBER,
-            unit="ratio",
-            minimum=0,
-            maximum=1,
-        )
-    )
-
-    snapshot = MetricSnapshot(
-        id="INC-A1B2C3-MET-0001",
-        incident_id="INC-A1B2C3",
-        service_id="database",
-        timestamp=datetime(2026, 12, 3, 10, 0, tzinfo=UTC),
-        metrics={"connection_utilisation": 0.95},
-    )
-
-    registry.validate_snapshot(snapshot)
-
-
-def test_snapshot_with_unknown_metric_is_rejected():
-    registry = MetricRegistry()
-
-    snapshot = MetricSnapshot(
-        id="INC-A1B2C3-MET-0001",
-        incident_id="INC-A1B2C3",
-        service_id="database",
-        timestamp=datetime(2026, 12, 3, 10, 0, tzinfo=UTC),
-        metrics={"unknown_metric": 10},
-    )
-
-    with pytest.raises(MetricNotFoundError):
-        registry.validate_snapshot(snapshot)
-
-
-def test_snapshot_with_out_of_range_metric_is_rejected():
-    registry = MetricRegistry()
-
-    registry.register(
-        MetricDefinition(
-            name="connection_utilisation",
-            service_id="database",
-            value_type=MetricValueType.NUMBER,
-            unit="ratio",
-            minimum=0,
-            maximum=1,
-        )
-    )
-
-    snapshot = MetricSnapshot(
-        id="INC-A1B2C3-MET-0001",
-        incident_id="INC-A1B2C3",
-        service_id="database",
-        timestamp=datetime(2026, 12, 3, 10, 0, tzinfo=UTC),
-        metrics={"connection_utilisation": 1.2},
-    )
-
-    with pytest.raises(MetricValueValidationError):
-        registry.validate_snapshot(snapshot)
-
-
-def test_snapshot_with_wrong_metric_type_is_rejected():
-    registry = MetricRegistry()
-
-    registry.register(
-        MetricDefinition(
-            name="pool_timeout_count",
-            service_id="database",
-            value_type=MetricValueType.INTEGER,
-            unit="count",
-            minimum=0,
-        )
-    )
-
-    snapshot = MetricSnapshot(
-        id="INC-A1B2C3-MET-0001",
-        incident_id="INC-A1B2C3",
-        service_id="database",
-        timestamp=datetime(2026, 12, 3, 10, 0, tzinfo=UTC),
-        metrics={"pool_timeout_count": 2.5},
-    )
-
-    with pytest.raises(MetricValueValidationError):
-        registry.validate_snapshot(snapshot)
-
-
-def test_snapshot_for_wrong_service_is_rejected():
-    registry = MetricRegistry()
-
-    registry.register(
-        MetricDefinition(
-            name="connection_utilisation",
-            service_id="database",
-            value_type=MetricValueType.NUMBER,
-            unit="ratio",
-            minimum=0,
-            maximum=1,
-        )
-    )
-
-    snapshot = MetricSnapshot(
-        id="INC-A1B2C3-MET-0001",
-        incident_id="INC-A1B2C3",
-        service_id="redis-cache",
-        timestamp=datetime(2026, 12, 3, 10, 0, tzinfo=UTC),
-        metrics={"connection_utilisation": 0.95},
-    )
-
-    with pytest.raises(MetricNotFoundError):
-        registry.validate_snapshot(snapshot)
-
-
-def test_non_snapshot_input_is_rejected():
-    registry = MetricRegistry()
-
-    with pytest.raises(TypeError):
-        registry.validate_snapshot({"metrics": {}})
+def test_registry_no_longer_validates_snapshots():
+    # ADR-013 D18 (issue C): snapshots are validated by the domain contract and
+    # evidence/validation.py. This registry is retired in M6.
+    assert not hasattr(MetricRegistry, "validate_snapshot")
 
 
 def test_register_many_registers_all_definitions_atomically(definition_factory):

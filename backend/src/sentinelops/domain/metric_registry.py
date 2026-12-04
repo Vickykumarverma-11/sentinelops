@@ -6,17 +6,21 @@ Each ``MetricSpec`` records what the approved documents say about one
 Unresolved metadata is explicit, never defaulted:
 
 - ``unit=None``: unit not yet decided (ADR-013 Q-M3).
-- ``bounds=None``: bounds not yet decided (Q-M3). Inside ``MetricBounds``, a
-  ``None`` minimum or maximum means that side is documented as unbounded.
+- ``bounds`` is always present. Every metric has minimum 0 (ADR-013 D11); a
+  ``None`` maximum means no upper bound is enforced, either because none is
+  documented or because it is still undecided (rest of Q-M3, M5).
+- ``whole_number=True``: values must be whole numbers (D14, connection counts).
 - ``Applicability.TBD``: the documents do not decide (Q-M1). TBD does **not**
-  mean "not applicable".
+  mean "not applicable", but a TBD metric may not appear in a snapshot until it
+  is decided (D10).
 
 Bounds are **validity** bounds (what a value can be at all). They are not
 healthy operating ranges; "normal bounds" in §5.4.1 is undefined (Q-M7) and is
 not represented here.
 
-This module is metadata only. Snapshot completeness, consistency rules and
-applicability enforcement are later migration steps (ADR-013 M4, M5).
+This module is metadata only. The snapshot model enforces bounds, whole numbers
+and consistency (``domain/metric_snapshot.py``); applicability and completeness
+are enforced against the topology in ``evidence/validation.py`` (D17).
 """
 
 import math
@@ -93,7 +97,7 @@ BoundValue = Annotated[
 
 
 class MetricBounds(BaseModel):
-    """Documented validity bounds. ``None`` on a side means documented as unbounded."""
+    """Validity bounds, inclusive. ``None`` on a side means no limit is enforced there."""
 
     model_config = ConfigDict(frozen=True, extra="forbid")
 
@@ -123,13 +127,16 @@ class MetricSpec(BaseModel):
 
     name: MetricName
     unit: Annotated[str, Strict(), StringConstraints(min_length=1, max_length=50)] | None
-    bounds: MetricBounds | None
+    bounds: MetricBounds
     application: Applicability
     database: Applicability
     cache: Applicability
     # ADR-013 D5: applicable to an application service only if it has a
-    # dependency of this kind (checked against the topology in M5).
+    # dependency of this kind (checked against the topology in M4, by
+    # evidence/validation.py).
     requires_dependency_kind: DependencyKind | None = None
+    # ADR-013 D14: the value must be a whole number (connection counts).
+    whole_number: Annotated[bool, Strict()] = False
 
     @model_validator(mode="after")
     def _dependency_condition_needs_application(self) -> Self:
@@ -223,35 +230,49 @@ _NOT_APPLICABLE = Applicability.NOT_APPLICABLE
 _TBD = Applicability.TBD
 
 
-def _tbd_spec(
+_NON_NEGATIVE = MetricBounds(minimum=0.0)  # ADR-013 D11: all 12 metrics
+
+
+def _unit_tbd_spec(
     name: MetricName,
     *,
+    bounds: MetricBounds = _NON_NEGATIVE,
+    whole_number: bool = False,
     application: Applicability = _TBD,
     database: Applicability = _TBD,
     cache: Applicability = _TBD,
 ) -> MetricSpec:
-    """Spec whose unit and bounds are unresolved (ADR-013 Q-M3)."""
+    """Spec whose unit and upper bound are unresolved (rest of ADR-013 Q-M3)."""
 
     return MetricSpec(
         name=name,
         unit=None,
-        bounds=None,
+        bounds=bounds,
+        whole_number=whole_number,
         application=application,
         database=database,
         cache=cache,
     )
 
 
-# ADR-013 MetricName table / DOMAIN_MODEL.md §5.6, as approved 2026-12-04.
+# ADR-013 MetricName table / DOMAIN_MODEL.md §5.6, as approved 2026-12-04
+# (D1–D9) and amended before M4 (D11 minimum 0 for all, D14 connection counts).
 METRIC_REGISTRY = MetricSpecRegistry(
     specs=(
-        _tbd_spec(MetricName.REQUEST_RATE_RPS),
-        _tbd_spec(MetricName.ERROR_RATE, application=_APPLICABLE),  # §3.3, §3.4
-        _tbd_spec(MetricName.LATENCY_P50_MS),
-        _tbd_spec(MetricName.LATENCY_P99_MS, application=_APPLICABLE),  # §3.3, §3.4
-        _tbd_spec(MetricName.DB_CONNECTIONS_ACTIVE, database=_APPLICABLE),  # §3.4, §3.5, T7
-        _tbd_spec(MetricName.DB_CONNECTIONS_MAX, database=_APPLICABLE),  # §3.4, §3.5
-        _tbd_spec(MetricName.DB_CONNECTION_WAIT_MS, database=_APPLICABLE),  # §3.4
+        _unit_tbd_spec(MetricName.REQUEST_RATE_RPS),
+        _unit_tbd_spec(MetricName.ERROR_RATE, application=_APPLICABLE),  # §3.3, §3.4
+        _unit_tbd_spec(MetricName.LATENCY_P50_MS),
+        _unit_tbd_spec(MetricName.LATENCY_P99_MS, application=_APPLICABLE),  # §3.3, §3.4
+        _unit_tbd_spec(  # §3.4, §3.5, T7; D14 whole number
+            MetricName.DB_CONNECTIONS_ACTIVE, whole_number=True, database=_APPLICABLE
+        ),
+        _unit_tbd_spec(  # §3.4, §3.5; D14 whole number and > 0, i.e. >= 1
+            MetricName.DB_CONNECTIONS_MAX,
+            bounds=MetricBounds(minimum=1.0),
+            whole_number=True,
+            database=_APPLICABLE,
+        ),
+        _unit_tbd_spec(MetricName.DB_CONNECTION_WAIT_MS, database=_APPLICABLE),  # §3.4
         MetricSpec(  # §5.6 R1 table; ADR-004 R1
             name=MetricName.DB_CONNECTION_UTILISATION,
             unit="ratio",
@@ -268,8 +289,8 @@ METRIC_REGISTRY = MetricSpecRegistry(
             database=_APPLICABLE,
             cache=_NOT_APPLICABLE,
         ),
-        _tbd_spec(MetricName.CACHE_HIT_RATIO),
-        _tbd_spec(MetricName.CACHE_CONNECTION_ERRORS_PER_S),
+        _unit_tbd_spec(MetricName.CACHE_HIT_RATIO),
+        _unit_tbd_spec(MetricName.CACHE_CONNECTION_ERRORS_PER_S),
         MetricSpec(  # §5.6 R1 table; ADR-004 R1; ADR-013 D5
             name=MetricName.CACHE_FALLBACK_REQUESTS_PER_S,
             unit="req/s",

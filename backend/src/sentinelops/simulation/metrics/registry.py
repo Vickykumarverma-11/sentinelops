@@ -1,10 +1,14 @@
-"""Registry for simulated service metric definitions."""
+"""Registry for simulated service metric definitions.
+
+Superseded by the domain contract (ADR-013 D2, D18): snapshots and the healthy
+baseline are no longer validated here. Retained unused until its retirement in
+migration step M6.
+"""
 
 import math
 from collections.abc import Mapping
 from types import MappingProxyType
 
-from sentinelops.domain.metric_snapshot import MetricSnapshot
 from sentinelops.simulation.metrics.definitions import (
     MetricDefinition,
     MetricValueType,
@@ -121,17 +125,6 @@ class MetricRegistry:
             definition
             for (registered_service_id, _), definition in sorted(self._definitions.items())
             if registered_service_id == service_id
-        )
-
-    def validate_snapshot(self, snapshot: MetricSnapshot) -> None:
-        """Validate a metric snapshot against registered definitions."""
-
-        if not isinstance(snapshot, MetricSnapshot):
-            raise TypeError("snapshot must be a MetricSnapshot")
-
-        self.validate(
-            service_id=snapshot.service_id,
-            metrics=snapshot.metrics,
         )
 
     def validate(

@@ -8,6 +8,7 @@ from types import MappingProxyType
 import pytest
 from pydantic import ValidationError
 
+from sentinelops.domain.metric_name import MetricName
 from sentinelops.simulation.metrics.effects import (
     MetricEffect,
     OverlappingMetricEffectsError,
@@ -21,7 +22,7 @@ T0 = datetime(2026, 12, 3, 10, 0, tzinfo=UTC)
 def _effect(**overrides: object) -> MetricEffect:
     data: dict[str, object] = {
         "service_id": "database",
-        "metric_name": "active_connections",
+        "metric_name": "db_connection_wait_ms",
         "value": 90,
         "start_at": T0,
     }
@@ -37,6 +38,19 @@ def test_valid_effect_is_constructed():
 
     assert effect.value == 90
     assert effect.end_at == T0 + timedelta(minutes=10)
+
+
+def test_int_too_large_for_float_is_a_validation_error():
+    # Audit M1: float(10**400) raises OverflowError; it must surface as a
+    # ValidationError, never as a raw OverflowError.
+    with pytest.raises(ValidationError, match="effect value must be finite") as raised:
+        _effect(value=10**400)
+
+    assert not isinstance(raised.value, OverflowError)
+
+
+def test_largest_convertible_int_is_accepted():
+    assert _effect(value=10**300).value == float(10**300)
 
 
 def test_end_at_defaults_to_none():
@@ -67,11 +81,17 @@ def test_invalid_value_is_rejected(value):
 
 
 @pytest.mark.parametrize("value", [0, 0.0, 1, 0.75])
-def test_valid_value_is_stored_with_its_type(value):
+def test_valid_value_is_stored_as_float(value):
+    # ADR-013 D12: accepted ints are normalised to float, like snapshot values.
     effect = _effect(value=value)
 
     assert effect.value == value
-    assert type(effect.value) is type(value)
+    assert type(effect.value) is float
+
+
+def test_metric_name_is_a_metric_name_member():
+    assert _effect().metric_name is MetricName.DB_CONNECTION_WAIT_MS
+    assert _effect(metric_name=MetricName.ERROR_RATE).metric_name is MetricName.ERROR_RATE
 
 
 @pytest.mark.parametrize(
@@ -87,7 +107,10 @@ def test_valid_value_is_stored_with_its_type(value):
         pytest.param("end_at", datetime(2026, 12, 3, 11, 0), id="naive-end"),
         pytest.param("service_id", "Database", id="invalid-service-id"),
         pytest.param("metric_name", "", id="empty-metric-name"),
-        pytest.param("metric_name", b"active_connections", id="bytes-metric-name"),
+        pytest.param("metric_name", b"db_connection_wait_ms", id="bytes-metric-name"),
+        pytest.param("metric_name", "active_connections", id="retired-metric-name"),
+        pytest.param("metric_name", "payment_failure_rate", id="dropped-metric-name"),
+        pytest.param("metric_name", "unknown_metric", id="unknown-metric-name"),
     ],
 )
 def test_invalid_fields_are_rejected(field, value):
@@ -179,7 +202,7 @@ def test_overlapping_effects_on_same_metric_are_rejected(first, second):
 
 
 def test_overlapping_effects_on_different_metrics_are_allowed():
-    validate_metric_effects((_effect(), _effect(metric_name="pool_timeout_count")))
+    validate_metric_effects((_effect(), _effect(metric_name="db_queries_per_s")))
 
 
 def test_overlapping_effects_on_different_services_are_allowed():
@@ -188,15 +211,15 @@ def test_overlapping_effects_on_different_services_are_allowed():
 
 # --- apply_metric_effects ---------------------------------------------------------
 
-BASE = MappingProxyType({"active_connections": 35, "pool_timeout_count": 0})
+BASE = MappingProxyType({"db_connection_wait_ms": 35, "db_queries_per_s": 0})
 
 
 def test_apply_returns_read_only_copy_and_keeps_input():
     result = apply_metric_effects("database", T0, BASE, (_effect(),))
 
-    assert dict(result) == {"active_connections": 90, "pool_timeout_count": 0}
+    assert dict(result) == {"db_connection_wait_ms": 90, "db_queries_per_s": 0}
     assert isinstance(result, MappingProxyType)
-    assert dict(BASE) == {"active_connections": 35, "pool_timeout_count": 0}
+    assert dict(BASE) == {"db_connection_wait_ms": 35, "db_queries_per_s": 0}
 
 
 def test_apply_without_active_effect_returns_equal_values():
@@ -212,15 +235,15 @@ def test_apply_ignores_effects_for_other_services():
 
 
 def test_apply_does_not_mutate_plain_dict_input():
-    metrics = {"active_connections": 35}
+    metrics = {"db_connection_wait_ms": 35}
 
     apply_metric_effects("database", T0, metrics, (_effect(),))
 
-    assert metrics == {"active_connections": 35}
+    assert metrics == {"db_connection_wait_ms": 35}
 
 
 def test_apply_is_independent_of_effect_order():
-    effects = (_effect(), _effect(metric_name="pool_timeout_count", value=7))
+    effects = (_effect(), _effect(metric_name="db_queries_per_s", value=7))
 
     assert apply_metric_effects("database", T0, BASE, effects) == apply_metric_effects(
         "database", T0, BASE, effects[::-1]

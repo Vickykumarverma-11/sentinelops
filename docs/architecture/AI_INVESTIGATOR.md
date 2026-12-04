@@ -272,7 +272,7 @@ Every tool:
 | 1 | `get_incident_details()` | Incident context | `Incident` | ID, title, severity, status, reported service, detection time, window | `Incident` (implemented) |
 | 2 | `get_service_health()` | Liveness / readiness / dependency check results for a service in the window | `HealthCheckResult` evidence | per check: evidence ID, check type, status, target, response time, `detail` (untrusted) | `HealthCheckResult` (implemented), sealed store (not built) |
 | 3 | `query_service_logs()` | Filtered log events for a service | `LogEvent` evidence | bounded list: evidence ID, timestamp, level, `error_type`, attributes, `message` (untrusted) | `LogEvent` (implemented), sealed store (not built) |
-| 4 | `get_service_metrics()` | Metric snapshots for a service | `MetricSnapshot` evidence | per snapshot: evidence ID, timestamp, metric values | `MetricSnapshot` (**not implemented**), sealed store (not built) |
+| 4 | `get_service_metrics()` | Metric snapshots for a service | `MetricSnapshot` evidence | per snapshot: evidence ID, timestamp, metric values | `MetricSnapshot` (implemented, ADR-013 M4), sealed store (not built) |
 | 5 | `inspect_dependencies()` | Direct dependencies and dependents of a service | `ServiceTopology` | edges with direction, kind, criticality | `ServiceTopology` (implemented) |
 | 6 | `analyse_error_patterns()` | Deterministic aggregation of error logs for a service or the whole incident | `LogEvent` evidence | counts by `error_type`, level and selected attributes (e.g. `dependency`), first/last seen, example evidence IDs | `LogEvent` (implemented), sealed store (not built) |
 
@@ -450,7 +450,7 @@ Still unresolved. Numbering is kept from the 2026-12-02 draft for traceability.
 
 | # | Question | Why it matters |
 |---|---|---|
-| Q5 | Exact typed tool input and output schemas, especially filters for `query_service_logs()` and `get_service_metrics()`. | Depends on the sealed store and `MetricSnapshot`, neither built yet. |
+| Q5 | Exact typed tool input and output schemas, especially filters for `query_service_logs()` and `get_service_metrics()`. | Depends on the sealed store, which is not built yet. `MetricSnapshot` exists (ADR-013 M4); its metric set per service is still partly TBD (ADR-013 Q-M1). |
 | Q6 | Numeric limits (tool calls, iterations, invalid outputs, formatting retries, timeouts, output size). | Set only after the model is chosen by benchmarking. |
 | Q7 | Should `analyse_error_patterns()` cover the whole incident or one service per call? | Affects how much the agent can learn in one step and the size of untrusted output. |
 | Q8 | LangGraph checkpointing: in-memory only for the MVP, or persisted? | ADR-009 defers persistence; checkpoint state must stay JSON-safe either way (§4). |

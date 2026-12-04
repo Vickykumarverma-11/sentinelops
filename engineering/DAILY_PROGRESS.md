@@ -383,3 +383,58 @@ Implement deterministic simulation generation using scenario seeds.
   input, connection counts, new baseline values). Before M5: Q-M1.
 - Still open: investigation → diagnostics import; DOMAIN_MODEL §0 old path.
 - Developer approval to start M4.
+
+## 2026-12-04 — M4: Metric Validation and Registry Integration
+
+### Completed
+
+- Recorded the approved decisions in ADR-013 (D10–D18, Q-M7 direction) and
+  DOMAIN_MODEL §5.6, including `healthy-baseline-v2`, before implementation.
+- `MetricSnapshot.values: Mapping[MetricName, float]`:
+  - non-empty, finite, int stored as float;
+  - bool, str and Decimal rejected;
+  - registry bounds (minimum 0 for all 12 metrics), whole-number connection
+    counts, and the D6 consistency rules.
+- New topology-aware validation in `evidence/validation.py`: applicability by
+  kind, the D5 cache-dependency rule, missing and unexpected metrics.
+- Generator and baseline migrated to the domain contract. `redis-cache` gets no
+  snapshots (D16). Removed the simulation registry's `validate_snapshot`.
+- Tests written first (137 failed before). Mutation checks: all 8 were caught.
+- 1205 passed; T1 has 0 violations; Ruff and format clean; `git diff --check` clean.
+- Generator output changed as intended: 100 snapshots instead of 125; the new
+  fingerprint is recorded in TEST_RESULTS.
+
+### Pending
+
+- Developer review of M4, then commit (not committed or pushed).
+- M5 proposal (TBD applicability, units, upper bounds, healthy ranges, T2) for review.
+- Still open: investigation → diagnostics import decision; PROJECT_OVERVIEW status is out of date.
+
+### Next Milestone
+
+M5, after the developer approves the proposal.
+
+## 2026-12-04 — M4 Audit Fixes
+
+### Completed
+
+- Independent read-only audit of M4: no critical findings.
+- Approved fixes applied:
+  - M1: huge-int effect value now raises a `ValidationError`;
+  - L5: type guards in the metric validator;
+  - L6: baseline rejects unknown service IDs again;
+  - L4: generator docstring corrected;
+  - L2 and L3: stale comments and docs;
+  - L1: "uncommitted" wording removed;
+  - L8: baseline test derives its expected set from the topology.
+- M2: by decision, the model keeps `-0.0`. The canonical-serialization test is
+  deferred and recorded in DOMAIN_MODEL §6.5.
+- PROJECT_OVERVIEW status brought up to date.
+- Tests first (12 failed before the fixes). 1226 passed; T1 has 0 violations;
+  generator fingerprint unchanged; Ruff, format and diff check clean.
+
+### Pending
+
+- Developer review, then the M4 commit (not committed or pushed).
+- M5 proposal review.
+- Deferred: duplicated numeric validation; simulation `MetricRegistry.validate()` (M6); `-0.0` serialization test.

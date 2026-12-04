@@ -4,8 +4,14 @@ The baseline describes each service in its normal, fault-free state. It never
 contains fault effects; those are applied separately by
 ``sentinelops.simulation.metrics.effects``.
 
-The default values are synthetic simulation assumptions chosen for the approved
-E1–E7 topology. They are not real-world measurements or benchmarks.
+``DEFAULT_HEALTHY_BASELINE`` is ``healthy-baseline-v2`` (ADR-013 D15). Its
+values are **designed simulation values, not measured production values**: they
+are synthetic assumptions chosen to be consistent with the approved E1–E7
+topology and the default edge configuration (DOMAIN_MODEL.md §3.2, §5.6).
+
+Each service's values use the domain metric contract (``MetricValues``), so the
+snapshot-only rules apply here too. Which metrics a service must have is checked
+against the topology by ``validate_against`` (ADR-013 D10).
 """
 
 from collections.abc import Mapping
@@ -22,31 +28,35 @@ from pydantic import (
 )
 
 from sentinelops.domain.identifiers import ServiceId
+from sentinelops.domain.metric_name import MetricName
 from sentinelops.domain.metric_snapshot import MetricValues
-from sentinelops.simulation.metrics.registry import MetricRegistry
+from sentinelops.domain.topology import ServiceTopology
+from sentinelops.evidence.validation import validate_metric_names_for_service
 
 
 def _freeze_service_metrics(
-    value: Mapping[str, Mapping[str, int | float]],
-) -> Mapping[str, Mapping[str, int | float]]:
-    """Require at least one service with at least one metric, then freeze."""
+    value: Mapping[str, Mapping[MetricName, float]],
+) -> Mapping[str, Mapping[MetricName, float]]:
+    """Require at least one service, then freeze.
+
+    Each service's mapping is already validated, non-empty and read-only
+    (``MetricValues``).
+    """
 
     if not value:
         raise ValueError("baseline must define at least one service")
 
-    for service_id, metrics in value.items():
-        if not metrics:
-            raise ValueError(f"baseline for service '{service_id}' must define metrics")
-
-    # Inner mappings are already read-only (MetricValues); sort services so the
-    # mapping's iteration order does not depend on input order.
+    # Sort services so the mapping's iteration order does not depend on input order.
     return MappingProxyType({service_id: value[service_id] for service_id in sorted(value)})
 
 
 def _serialize_service_metrics(
-    value: Mapping[str, Mapping[str, int | float]],
-) -> dict[str, dict[str, int | float]]:
-    return {service_id: dict(metrics) for service_id, metrics in value.items()}
+    value: Mapping[str, Mapping[MetricName, float]],
+) -> dict[str, dict[str, float]]:
+    return {
+        service_id: {name.value: number for name, number in metrics.items()}
+        for service_id, metrics in value.items()
+    }
 
 
 ServiceMetricValues = Annotated[
@@ -68,7 +78,7 @@ class HealthyBaseline(BaseModel):
     ]
     service_metrics: ServiceMetricValues
 
-    def metrics_for(self, service_id: str) -> Mapping[str, int | float]:
+    def metrics_for(self, service_id: str) -> Mapping[MetricName, float]:
         """Return the read-only healthy metrics for ``service_id``.
 
         Raises ``KeyError`` if the baseline does not define the service.
@@ -76,49 +86,53 @@ class HealthyBaseline(BaseModel):
 
         return self.service_metrics[service_id]
 
-    def validate_against(self, registry: MetricRegistry) -> None:
-        """Check every service's baseline against the metric registry.
+    def validate_against(self, topology: ServiceTopology) -> None:
+        """Check every baseline entry against ``topology`` (ADR-013 D10).
 
-        Each service must provide exactly its registered metrics, with values of
-        the registered type and within the registered bounds. Raises a
-        ``MetricRegistryError`` subclass on the first violation.
+        Each baseline service must be in the topology (``UnknownMetricServiceError``
+        otherwise; unknown IDs are never ignored) and must define exactly the
+        metrics applicable to it. A service with no applicable metric (D16) must
+        therefore not appear. Whether every topology service that needs metrics
+        has a baseline is the generator's check. Raises a
+        ``MetricApplicabilityError`` subclass on the first violation, checking
+        services in sorted order.
         """
 
-        if not isinstance(registry, MetricRegistry):
-            raise TypeError("registry must be a MetricRegistry")
+        if not isinstance(topology, ServiceTopology):
+            raise TypeError("topology must be a ServiceTopology")
 
         for service_id, metrics in self.service_metrics.items():
-            registry.validate(service_id, metrics)
+            validate_metric_names_for_service(service_id, metrics.keys(), topology)
 
 
+# healthy-baseline-v2 (ADR-013 D15; DOMAIN_MODEL.md §5.6). Designed simulation
+# values, not measured production values. redis-cache has no entry because no
+# metric is documented as applicable to the cache kind (D16).
 DEFAULT_HEALTHY_BASELINE = HealthyBaseline(
-    profile="healthy-baseline-v1",
+    profile="healthy-baseline-v2",
     service_metrics={
         "order-service": {
-            "request_rate": 120.0,
-            "error_rate": 0.002,
-            "p95_latency_ms": 180.0,
+            MetricName.ERROR_RATE: 0.002,
+            MetricName.LATENCY_P99_MS: 450.0,
+            MetricName.CACHE_FALLBACK_REQUESTS_PER_S: 0.0,  # E7 cache dependency (D5)
         },
         "payment-service": {
-            "payment_failure_rate": 0.001,
-            "p95_latency_ms": 250.0,
+            MetricName.ERROR_RATE: 0.001,  # replaces payment_failure_rate (D13)
+            MetricName.LATENCY_P99_MS: 400.0,  # 2x stays below the 2000 ms E1 timeout
         },
         "inventory-service": {
-            # 0.60 x order-service request_rate: the default E2 request share.
-            "request_rate": 72.0,
-            "error_rate": 0.002,
+            MetricName.ERROR_RATE: 0.002,
+            MetricName.LATENCY_P99_MS: 150.0,  # 2x stays below the 1000 ms E2 timeout
+            MetricName.CACHE_FALLBACK_REQUESTS_PER_S: 0.0,  # E6 cache dependency (D5)
         },
         "database": {
-            "connection_utilisation": 0.35,
-            "active_connections": 35,
-            "pool_timeout_count": 0,
-            "query_latency_ms": 8.0,
-        },
-        "redis-cache": {
-            "availability": 1.0,
-            "hit_rate": 0.90,
-            "latency_ms": 1.5,
-            "fallback_request_rate": 0.0,
+            MetricName.DB_CONNECTIONS_ACTIVE: 35.0,
+            MetricName.DB_CONNECTIONS_MAX: 100.0,
+            MetricName.DB_CONNECTION_WAIT_MS: 1.0,
+            MetricName.DB_CONNECTION_UTILISATION: 0.35,  # 35 / 100
+            # One query per DB request: order 120 + payment 0.30 x 120 = 36
+            # + inventory cache misses 72 x (1 - 0.90) = 7.2.
+            MetricName.DB_QUERIES_PER_S: 163.2,
         },
     },
 )

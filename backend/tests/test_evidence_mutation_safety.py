@@ -140,7 +140,11 @@ def make_metric_snapshot() -> MetricSnapshot:
         incident_id="INC-ABCDEF",
         service_id="database",
         timestamp=TIMESTAMP,
-        metrics={"connection_utilisation": 0.96, "active_connections": 96},
+        values={
+            "db_connections_active": 96,
+            "db_connections_max": 100,
+            "db_connection_utilisation": 0.96,
+        },
     )
 
 
