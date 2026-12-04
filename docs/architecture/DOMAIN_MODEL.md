@@ -18,7 +18,7 @@
 This section reports what exists in code. It does not change any contract below.
 Rows were verified against `backend/src/sentinelops/` and `backend/tests/` at
 commit `13c5229` (2026-12-02, 554 tests passing) unless a row gives a later
-date. The metric row reflects ADR-013 migration step M4 (2026-12-04); see
+date. The metric row reflects ADR-013 migration steps M4 to M6 (2026-12-04/05); see
 `engineering/TEST_RESULTS.md` for the test results of each step.
 
 | Area | Spec | Status |
@@ -31,7 +31,7 @@ date. The metric row reflects ADR-013 migration step M4 (2026-12-04); see
 | `HealthCheckResult` | §5.7 | **Implemented** |
 | Topology-aware health-check validation (`evidence/validation.py`) | §5.7 | **Implemented** |
 | Static no-validation-bypass scan of production code | §6.3 | **Implemented** (test) |
-| `MetricSnapshot`, `MetricName`, metric registry, topology-aware metric validation | §5.6 | **Implemented** (ADR-013 M2–M4, 2026-12-04). `domain/metric_snapshot.py` (`values: Mapping[MetricName, float]`, bounds, whole numbers, D6), `domain/metric_name.py`, `domain/metric_registry.py`, and `validate_metric_snapshot_topology()` in `evidence/validation.py`. M5 (2026-12-05): final applicability, units and upper bounds (D19–D21) in the registry, `healthy-baseline-v3` (D22, D23), and the T2 schema leakage test (D25, `tests/test_schema_label_leakage.py`). The old simulation registry, loader and JSON are unused and retired in M6. *(Row updated 2026-12-04; other rows not re-verified.)* |
+| `MetricSnapshot`, `MetricName`, metric registry, topology-aware metric validation | §5.6 | **Implemented** (ADR-013 M2–M4, 2026-12-04). `domain/metric_snapshot.py` (`values: Mapping[MetricName, float]`, bounds, whole numbers, D6), `domain/metric_name.py`, `domain/metric_registry.py`, and `validate_metric_snapshot_topology()` in `evidence/validation.py`. M5 (2026-12-05): final applicability, units and upper bounds (D19–D21) in the registry, `healthy-baseline-v3` (D22, D23), and the T2 schema leakage test (D25, `tests/test_schema_label_leakage.py`). M6 (2026-12-05): the old simulation `MetricDefinition`, `MetricRegistry`, JSON loader and both `metric_definitions.json` copies are deleted; the domain modules above are the only metric contract. *(Row updated 2026-12-05; other rows not re-verified.)* |
 | `RootCause`, `RootCauseCategory` | §5.4 | Not implemented |
 | `InvestigationResult`, `InvestigationTrace` | §5.8, §5.9 | Not implemented |
 | Sealed `EvidenceStore`, canonical serialization, fingerprint | §6.3, §6.5 | Not implemented |
@@ -1048,4 +1048,4 @@ job, not the models'. The test that canonical serialization turns `-0.0` into
 | R11 | **Reject-don't-clamp (§3.5)** means a badly tuned protected scenario fails to generate rather than producing data. | Intended: it surfaces bad configuration loudly. The error message reports the computed peak utilisation so the author can retune. | No, but noted for review |
 | R12 | `db_connection_utilisation` duplicates information in `active / max`. | Kept deliberately (R1 requires independent recording), with a consistency check (1e-9 tolerance) so the two can't drift. | No |
 | R13 | T9 canary test and the trace model can only fully run once the investigator exists. | Rules-engine version is in the rules milestone; the agent version (with a stubbed model, no Ollama needed) is in the investigator milestone. | No |
-| R14 | Metric code diverged from §5.6 until ADR-013 step M4. **Mostly resolved by M4 (2026-12-04).** Applicability, units and upper bounds were decided on 2026-12-05 (D19–D21, Q-M1 and Q-M3 resolved) and implemented in M5 the same day. Remaining: "normal bounds" (Q-M7, deferred by D24). The unused simulation registry, loader and JSON copies are still in the tree until M6. | Finish M5 (metadata) and M6 (retirement) before the sealed `EvidenceStore` and canonical serialization (§6.3, §6.5), so any rename or metadata change needs no `schema_version` bump. | Yes: ADR-013 Q-M7 (deferred to evidence validation) |
+| R14 | Metric code diverged from §5.6 until ADR-013 step M4. **Mostly resolved by M4 (2026-12-04).** Applicability, units and upper bounds were decided on 2026-12-05 (D19–D21, Q-M1 and Q-M3 resolved) and implemented in M5 the same day. Remaining: "normal bounds" (Q-M7, deferred by D24). The unused simulation registry, loader and JSON copies were retired in M6 (2026-12-05). | Finish M5 (metadata) and M6 (retirement) before the sealed `EvidenceStore` and canonical serialization (§6.3, §6.5), so any rename or metadata change needs no `schema_version` bump. | Yes: ADR-013 Q-M7 (deferred to evidence validation) |

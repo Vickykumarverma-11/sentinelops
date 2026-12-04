@@ -22,7 +22,7 @@ Planned investigator: [`docs/architecture/AI_INVESTIGATOR.md`](../docs/architect
 | 010 | HealthCheckResult evidence type | **Accepted** (review Q3) · field design Proposed |
 | 011 | Investigation outcome separate from root cause; validation rejection | **Accepted** (requirement + R2) |
 | 012 | LangGraph AI investigator architecture (planned) | Single-agent direction **Accepted** (2026-12-02) · MVP workflow defaults **Accepted** (2026-12-03) · detailed design Proposed · implementation not started |
-| 013 | Metric contract reconciliation | D1–D9 **Accepted** (2026-12-04) · D10–D18 (Q-M2–Q-M6, Q-M8, issues A–D) **Accepted** (2026-12-04) · D19–D25 (Q-M1, rest of Q-M3, D15 correction, baseline v3, Q-M7 deferral, T2) **Accepted** (2026-12-05) · Q-M7 deferred · M1–M5 implemented · M6–M7 planned |
+| 013 | Metric contract reconciliation | D1–D9 **Accepted** (2026-12-04) · D10–D18 (Q-M2–Q-M6, Q-M8, issues A–D) **Accepted** (2026-12-04) · D19–D25 (Q-M1, rest of Q-M3, D15 correction, baseline v3, Q-M7 deferral, T2) **Accepted** (2026-12-05) · Q-M7 deferred · M1–M6 implemented · M7 planned |
 
 ---
 
@@ -361,7 +361,7 @@ Planned investigator: [`docs/architecture/AI_INVESTIGATOR.md`](../docs/architect
   | Decisions D19–D25 (answers to Q-M1 and the rest of Q-M3, D15 correction, baseline v3, Q-M7 deferral, T2 contract) | **Accepted** (2026-12-05, developer approval before M5) |
   | Applicability entries | All decided by D19 (2026-12-05); no cell is TBD. `Applicability.TBD` remains available for future metrics. |
   | Open questions | Q-M1 to Q-M6 and Q-M8 **resolved**. Q-M7 **deferred** to the evidence-validation milestone (D24). |
-  | Migration | M1–M3 done (commits `7a239b6`, `e360a1a`, `cc76943`). M4 done 2026-12-04 (commit `7cf9c7e`, rescoped by D17). M5 implemented 2026-12-05 (D19–D23, D25). M6–M7 planned. |
+  | Migration | M1–M3 done (commits `7a239b6`, `e360a1a`, `cc76943`). M4 done 2026-12-04 (commit `7cf9c7e`, rescoped by D17). M5 implemented 2026-12-05 (D19–D23, D25). M6 done 2026-12-05 (legacy metric definitions retired). M7 planned. |
 
 - **Context:**
   - The metric code was built in `sentinelops.simulation.metrics`: commit `235a602` plus uncommitted work from 2026-12-03/04.
@@ -392,7 +392,7 @@ Planned investigator: [`docs/architecture/AI_INVESTIGATOR.md`](../docs/architect
   - **D2 — Domain registry (ADR-008 mechanism, "Option A").**
     - `MetricName`, the metric definitions, units, bounds and applicable service kinds belong in `domain/`. `MetricSnapshot` moves to `domain/metric_snapshot.py`.
     - All of these can be imported without importing `simulation`.
-    - The JSON metric definition loader and the simulation `MetricRegistry` / `MetricDefinition` will be retired (M6).
+    - The JSON metric definition loader and the simulation `MetricRegistry` / `MetricDefinition` will be retired (M6). *Done in M6 (2026-12-05).*
   - **D3 — Values.**
     - `MetricSnapshot.values: Mapping[MetricName, float]`, read-only.
     - The field is named `values`, not `metrics`.
@@ -421,6 +421,7 @@ Planned investigator: [`docs/architecture/AI_INVESTIGATOR.md`](../docs/architect
     - The canonical scenario fixture is the top-level `simulation/scenarios/database_connection_exhaustion/scenario.json`, which the scenario tests already read.
     - The package copy `backend/src/sentinelops/simulation/scenarios/database_connection_exhaustion/scenario.json` parses to identical JSON (only whitespace differs) and is removed in M6.
     - Both `metric_definitions.json` copies are retired in M6, not moved.
+    - *Done in M6 (2026-12-05):* both JSON copies and the package `scenario.json` are deleted. The top-level fixture is the only copy, guarded by `tests/test_legacy_metric_retirement.py`.
 
 - **Decision (Accepted 2026-12-04, developer approval before M4):**
   - **D10 — Completeness (Q-M2).** A snapshot must contain **every** metric documented as applicable to its service, and nothing else. Missing applicable metrics and unexpected metrics are both rejected. A metric whose applicability for the service's kind is TBD counts as unexpected.
@@ -437,7 +438,7 @@ Planned investigator: [`docs/architecture/AI_INVESTIGATOR.md`](../docs/architect
   - **D15 — Healthy baseline v2 (Q-M8).** *(Superseded 2026-12-05: its `db_queries_per_s` derivation is corrected by D22, and v2 is replaced by v3 in D23. v2's values are kept in DOMAIN_MODEL §5.6 as history.)* `healthy-baseline-v2` replaces v1. Its values are **designed simulation values, not measured production values**. Table in DOMAIN_MODEL §5.6.
   - **D16 — No snapshot without applicable metrics (issue A).** A service with no documented applicable metric gets **no** metric snapshot from the generator. In the approved topology that is `redis-cache`. No cache metric is invented to fill the gap. Ordering (timestamp, then service ID) and the single per-incident MET sequence are unchanged for the snapshots that are generated.
   - **D17 — Applicability validation moves into M4 (issue B).** Topology-aware validation (applicability by kind, the D5 cache-dependency condition, completeness and unexpected metrics) is implemented in M4, in `evidence/validation.py`. Snapshot-only rules (D3, D6, D11, D12, D14) stay in the domain model. The two layers stay separate.
-  - **D18 — Generator and baseline migrate in M4 (issue C).** They use the domain contract. Obsolete validation calls on the simulation `MetricRegistry` are removed. The simulation registry, loader and JSON definitions are physically retired in M6 as planned.
+  - **D18 — Generator and baseline migrate in M4 (issue C).** They use the domain contract. Obsolete validation calls on the simulation `MetricRegistry` are removed. The simulation registry, loader and JSON definitions are physically retired in M6 as planned. *Done 2026-12-05.*
   - **Q-M7 direction (not a full decision).** Validity bounds stay separate from healthy operating thresholds. The evidence validator must not derive healthy thresholds from hidden `GroundTruth` (the §3.3 thresholds live in scenario configuration). Observable pre-incident samples are to be investigated later.
 
 - **Decision (Accepted 2026-12-05, developer approval before M5):**
@@ -585,7 +586,7 @@ Planned investigator: [`docs/architecture/AI_INVESTIGATOR.md`](../docs/architect
   | M3 | Add the domain `MetricName` enum and registry (unit, bounds, applicable kinds) for approved entries. Additive and unused at first. |
   | M4 | *Rescoped by D17 (2026-12-04).* Migrate `MetricSnapshot` to `values: Mapping[MetricName, float]` with the snapshot-only rules (non-empty, D6, D11, D12, D14). Add registry metadata for D11 and D14. Add the topology-aware validator in `evidence/validation.py`: applicability by kind for documented cells, the D5 condition, completeness and unexpected metrics (D10). Migrate the generator, baseline (D15, D16), effects and tests in the same step (D18). |
   | M5 | *Rescoped by D17; scope fixed by D19–D25 (2026-12-05).* Implement D19–D21 in the registry (applicability, units, upper bounds), `healthy-baseline-v3` with the D22 query-rate correction (D23), and the T2 schema leakage test (D25). Applying the decided applicability is a registry data change, not new validation logic. The Q-M7 healthy-range approach is **not** part of M5: D24 defers it to the evidence-validation milestone. *Implemented 2026-12-05:* registry data in `domain/metric_registry.py`, `healthy-baseline-v3` in `simulation/metrics/baseline.py`, T2 in `tests/test_schema_label_leakage.py`; generator fingerprint re-recorded in TEST_RESULTS. |
-  | M6 | Retire both `metric_definitions.json` copies, the JSON loader, and the simulation `MetricRegistry` / `MetricDefinition`. Remove the duplicate package `scenario.json` (D9). |
+  | M6 | Retire both `metric_definitions.json` copies, the JSON loader, and the simulation `MetricRegistry` / `MetricDefinition`. Remove the duplicate package `scenario.json` (D9). *Done 2026-12-05:* deleted `simulation/metrics/definitions.py`, `registry.py`, `loader.py`, both `metric_definitions.json` copies, the package `scenario.json` and the 3 legacy test files (66 tests). Added 16 retirement guard tests. No production caller needed migrating. The active metric contract is `domain/metric_name.py`, `domain/metric_registry.py`, `domain/metric_snapshot.py` and the topology-aware validation in `evidence/validation.py`. Generator fingerprint unchanged. |
   | M7 | Scenario-specific fault parameters. |
 
 - **Alternatives considered:**

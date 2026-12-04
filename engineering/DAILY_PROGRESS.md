@@ -478,3 +478,31 @@ M5, after the developer approves the proposal.
 
 M6 (retire the simulation metric registry, loader and JSON), after the
 developer approves.
+
+## 2026-12-05 — M6: Legacy Metric Definitions Retired
+
+### Completed
+
+- **Inventory:** no production caller of the legacy `MetricDefinition`,
+  `MetricRegistry` or JSON loader; every responsibility is mapped to the domain
+  contract or dropped by decision.
+- **Guard tests:** 16 retirement guard tests added first (14 failed before the
+  deletion).
+- **Deleted:** 9 files: 3 modules, both `metric_definitions.json` copies, the
+  package `scenario.json` and 3 legacy test files (66 tests).
+- **Results:**
+  - 1322 passed (1372 − 66 + 16).
+  - Ruff and format clean (56 files).
+  - T1 plus hash-seed test: 84 passed.
+  - 100 snapshots; fingerprint `6d1b1f26…` unchanged.
+- **Documentation:** ADR-013, DOMAIN_MODEL and PROJECT_OVERVIEW status lines updated.
+
+### Pending
+
+- Developer review, then the M6 commit (not committed or pushed).
+- Deferred: Q-M7 healthy ranges; content leakage tests T3 and T9; tool output
+  models in T2; the query-to-connection relationship (M7).
+
+### Next Milestone
+
+M7 (scenario fault parameters), after the developer approves.

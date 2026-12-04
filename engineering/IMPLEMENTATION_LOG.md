@@ -1426,3 +1426,102 @@ wording corrections were applied, including that M5 was "scheduled", not
 - **M6 still pending:** retiring the simulation registry, loader and JSON.
 - **Carried over from M4:** duplicated numeric validation in effects and
   snapshot, and the `-0.0` canonical-serialization test.
+
+---
+
+## 2026-12-05 — M6: retire the legacy simulation metric definitions (ADR-013 migration)
+
+Starting point: M5 committed as `646523a`, 1372 tests passing. Each stage was
+reviewed by the developer before the next one began.
+
+**Stage 1, inventory (read-only):**
+
+- **Scope:** M6 retires the old metric definitions system in
+  `simulation/metrics/`. It is not a scenario change: the scenario modules in
+  `simulation/scenarios/` stay as they are.
+- **Callers:** no production code imported the legacy `MetricDefinition`,
+  `MetricRegistry` or `load_metric_definitions`. They were used only by each
+  other and by their own three test files.
+- **Data files:** no code read either `metric_definitions.json` copy or the
+  package `scenario.json`. The only JSON reader is the scenario loader, which
+  takes an explicit directory. `pyproject.toml` declares no package data.
+- **Responsibility map:**
+  - names, units and bounds → `MetricName`, `MetricSpec` and `MetricBounds`;
+  - per-service-ID applicability → per-kind applicability plus the
+    cache-dependency rule (D5, D7, D21);
+  - duplicates and lookup → `MetricSpecRegistry`;
+  - `register_many` atomicity and sealing → not needed, because the domain
+    registry is immutable and built in one step;
+  - value and completeness validation → `MetricSnapshot` rules and
+    `validate_metric_names_for_service` (D10);
+  - JSON loading → dropped by design (D2 keeps metric metadata in Python;
+    "Option B" was rejected).
+- **Result:** nothing needed migrating, so Stage 2 (migrating callers) was
+  merged into Stage 3 with developer approval.
+
+**Stages 2 and 3, guard tests and retirement:**
+
+- **Guard tests first:** new `tests/test_legacy_metric_retirement.py`, 16 tests.
+  Before the deletion: 14 failed and the 2 sanity checks passed.
+- **Paths:** all come from the test file's own location, so the tests don't
+  depend on the working directory.
+- **The 3 retired modules** are checked three ways:
+  - the source file and package directory are absent;
+  - `find_spec` in a fresh interpreter, run from a temporary directory, finds
+    no module (no `sys.modules` cache is involved);
+  - an in-process import fails after any cached entry is dropped.
+- **No `metric_definitions.json` anywhere** in the repository, untracked files
+  included. The top-level `simulation/metrics/` directory is gone.
+- **One canonical scenario fixture per scenario:**
+  - every `scenario.json` is under the top-level `simulation/scenarios/`;
+  - none is under `backend/`;
+  - the canonical fixture exists;
+  - scenario IDs are unique.
+- **Sanity checks:** the derived paths point at this repository, and the same
+  fresh-interpreter setup still finds the live `generator` module.
+- **Nine files deleted** (with plain `rm`, so nothing was staged):
+  - `simulation/metrics/definitions.py`, `registry.py`, `loader.py` and
+    `metric_definitions.json` under `backend/src/sentinelops/`;
+  - the top-level `simulation/metrics/metric_definitions.json`;
+  - the package `simulation/scenarios/database_connection_exhaustion/scenario.json`;
+  - `tests/test_metric_definition.py` (22), `test_metric_definition_loader.py`
+    (14) and `test_metric_registry.py` (30): 66 tests, which exercised only the
+    retired code.
+- **Empty directories removed:** the top-level `simulation/metrics/` and the
+  package `scenarios/database_connection_exhaustion/`.
+- **Fix to my own test:** the first run after the deletion had 1 failure. The
+  test assumed the scenario ID equals the directory name; the real ID is
+  `database-connection-exhaustion-01`. The test now checks the canonical
+  fixture path instead.
+- **Unchanged, confirmed by `git diff`:**
+  - `domain/`, `evidence/` and the `simulation/scenarios/*.py` modules;
+  - `baseline.py`, `generator.py` and `effects.py`;
+  - the canonical top-level `scenario.json`.
+
+**Stage 4, documentation:**
+
+- **Status lines updated:**
+  - ADR-013: index, status table, M6 row, and notes on D9 and D18.
+  - DOMAIN_MODEL: §0 metric row and R14.
+  - PROJECT_OVERVIEW.
+- **History kept:** context sections and earlier journal entries that mention
+  the retired files are unchanged.
+
+**Results:**
+
+- 1322 passed (1372 − 66 + 16).
+- The fingerprint is unchanged.
+- Details in TEST_RESULTS.
+
+**Remaining and deferred:**
+
+- **Wheels:** a built wheel no longer contains a scenario fixture. No code
+  reads one, and fixtures are documented to live in the top-level `simulation/`.
+- **File-system walk:** the retirement guard walks the file system, not Git, so a
+  stray untracked copy in a local checkout also fails the test. This is intended.
+- **`simulation/ground_truth/`** is an empty, untracked directory from
+  2026-12-03, unrelated to M6, and left untouched.
+- **Next milestone:** M7, scenario fault parameters, including the query-rate
+  to active-connections relationship.
+- **Still deferred:** Q-M7, T3 and T9, adding tool outputs to T2, duplicated
+  numeric validation, and the `-0.0` serialization test.

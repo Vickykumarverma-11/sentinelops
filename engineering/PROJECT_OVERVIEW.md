@@ -56,9 +56,9 @@ baseline before introducing an LLM.
 
 Phase 1 (architecture and domain contracts) is approved. See
 `docs/architecture/DOMAIN_MODEL.md` v0.3 and ADR-001 to ADR-013. Implementation
-is part-way through the ADR-013 metric migration (M1–M5 implemented; M6–M7
+is part-way through the ADR-013 metric migration (M1–M6 implemented; M7
 planned). The latest verified test results, with dates, are in
-`engineering/TEST_RESULTS.md` (1372 tests passing at the M5 verification,
+`engineering/TEST_RESULTS.md` (1322 tests passing at the M6 verification,
 2026-12-05).
 
 **Implemented and tested** (`backend/src/sentinelops/`):
@@ -69,7 +69,9 @@ planned). The latest verified test results, with dates, are in
 - Evidence: shared `Evidence` base, `LogEvent`, `HealthCheckResult`,
   `MetricSnapshot` (`values: Mapping[MetricName, float]`)
 - `MetricName` and the domain metric registry: units, validity bounds and
-  applicability by service kind, all decided (ADR-013 D19–D21)
+  applicability by service kind, all decided (ADR-013 D19–D21). This is the
+  only metric contract: the old simulation metric definitions, registry and
+  JSON loader were retired in M6
 - Topology-aware validation of health checks and of metric snapshots
   (applicability, cache-dependency rule, missing and unexpected metrics)
 - Scenario definitions, scenario registry and deterministic fixture loading
@@ -80,9 +82,8 @@ planned). The latest verified test results, with dates, are in
 
 **Not implemented yet:**
 
-- Retirement of the old simulation metric registry (ADR-013 M6); scenario
-  fault parameters (M7); healthy ranges for metrics (Q-M7, deferred to
-  evidence validation)
+- Scenario fault parameters (ADR-013 M7); healthy ranges for metrics (Q-M7,
+  deferred to evidence validation)
 - `RootCause`, `InvestigationResult`, `InvestigationTrace`
 - Sealed evidence store and canonical serialization / fingerprint
 - Log and health-check generation, `GroundTruth`

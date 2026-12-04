@@ -22,3 +22,19 @@
     deliberately leaky models, negative controls with substrings like
     `controller` and `seed_bank`, and a mutation check.
   - Schema checks cover shape only. Free-form text needs content tests.
+
+## Retiring legacy code safely (ADR-013 M6, 2026-12-05)
+
+- **Inventory before deletion.**
+  - Check every importer, data-file reader and packaging entry first. Map each
+    old responsibility to its replacement or to the decision that dropped it.
+  - Here there were no callers, so the "migrate callers" stage became empty and
+    was merged into the retirement.
+- **Guard tests written first, and seen failing.**
+  - "Module cannot be imported" is checked in a fresh interpreter, because an
+    in-process check can pass or fail because of the `sys.modules` cache.
+  - Paths come from the test file, not the working directory.
+  - Each guard has a sanity twin (for example, the same subprocess still finds a
+    live module), so it cannot pass vacuously.
+- **A lower test count can be correct.** Explain it as an equation
+  (1372 − 66 + 16 = 1322) and show where the retired tests' behaviour is now covered.

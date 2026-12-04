@@ -716,3 +716,44 @@ T2 mutation check (scratch copies, not committed):
 - **Payload hashed:** each snapshot's `model_dump_json()`, joined by newlines.
 
 Total 1372 = 1226 + 38 (Stage 1) + 17 (Stage 2) + 91 (T2).
+
+---
+
+## 2026-12-05 — M6: legacy metric definitions retired
+
+Environment unchanged: Python 3.13.18, pydantic 2.14.4, pytest 9.2.0,
+Ruff 0.17.6. Commands were run from `backend/`; `git diff --check` from the
+repository root. Baseline: 1372 passed (M5, commit `646523a`).
+
+**Guard tests first** (`pytest -q tests/test_legacy_metric_retirement.py`,
+before any deletion): **14 failed, 2 passed**. The 2 passes are the
+path-sanity and fresh-interpreter sanity checks, as intended.
+
+**After the deletion, first run:** 1 failed, 15 passed. The failure was a
+mistake in the new test (it expected the scenario ID to equal the directory
+name). After the fix: 16 passed.
+
+**Final M6 verification (latest verified result, 2026-12-05):**
+
+| Command | Result |
+|---|---|
+| `pytest -q tests/test_legacy_metric_retirement.py` | 16 passed; also 16 passed when run from a different working directory |
+| `pytest -q` on the scenario definition, registry, loader and fixture tests | 41 passed |
+| `pytest -q` on the metric spec registry, name, snapshot, topology, baseline, effects and generator tests | 518 passed |
+| `pytest -q` | **1322 passed in 1.32s** |
+| `ruff check .` | All checks passed! |
+| `ruff format --check .` | 56 files already formatted |
+| `pytest -q tests/test_import_boundaries.py tests/test_metric_generator.py::test_output_is_identical_across_hash_seeds` | 84 passed (T1: 0 violations) |
+| Generator fingerprint script, `PYTHONHASHSEED` = 0, 1, 12345, random | 100 snapshots, `INC-A1B2C3-MET-0001` to `-MET-0100`, SHA-256 `6d1b1f26884f49514982aaacfddcf1b6088ba8fd102ca41fdb89fd5c779820c6` every time, unchanged from M5 |
+| `git diff --check` (repo root) | no output, exit 0 |
+
+**Test count:** 1372 − 66 + 16 = **1322**.
+
+- **Retired (66):** `test_metric_definition.py` 22,
+  `test_metric_definition_loader.py` 14, `test_metric_registry.py` 30. They
+  exercised only the deleted modules.
+- **Where that behaviour is covered now:** the domain registry, snapshot and
+  topology-validation tests, or nowhere because it was dropped by decision (D2).
+- **Added (16):** the retirement guard tests.
+- **Ruff file count:** 61 at M5 − 3 deleted modules − 3 deleted test files + 1
+  new test file = 56.
