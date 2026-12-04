@@ -31,20 +31,21 @@ N = "not_applicable"
 T = "tbd"
 
 # Written literally from the ADR-013 MetricName table (DOMAIN_MODEL.md §5.6), as
-# amended by D11 (minimum 0 for all) and D14 (whole-number counts, max >= 1):
+# amended by D11 (minimum 0 for all), D14 (whole-number counts, max >= 1),
+# D19 (applicability), D20 (units, upper bounds) and D21 (cache metrics on callers):
 # name: (unit, (minimum, maximum), whole_number, application, database, cache)
 APPROVED_TABLE = {
-    "request_rate_rps": (None, (0.0, None), False, T, T, T),
-    "error_rate": (None, (0.0, None), False, A, T, T),
-    "latency_p50_ms": (None, (0.0, None), False, T, T, T),
-    "latency_p99_ms": (None, (0.0, None), False, A, T, T),
-    "db_connections_active": (None, (0.0, None), True, T, A, T),
-    "db_connections_max": (None, (1.0, None), True, T, A, T),
-    "db_connection_wait_ms": (None, (0.0, None), False, T, A, T),
+    "request_rate_rps": ("req/s", (0.0, None), False, A, N, N),
+    "error_rate": ("ratio", (0.0, 1.0), False, A, N, N),
+    "latency_p50_ms": ("ms", (0.0, None), False, A, N, N),
+    "latency_p99_ms": ("ms", (0.0, None), False, A, A, N),
+    "db_connections_active": ("connections", (0.0, None), True, N, A, N),
+    "db_connections_max": ("connections", (1.0, None), True, N, A, N),
+    "db_connection_wait_ms": ("ms", (0.0, None), False, N, A, N),
     "db_connection_utilisation": ("ratio", (0.0, 1.0), False, N, A, N),
     "db_queries_per_s": ("queries/s", (0.0, None), False, N, A, N),
-    "cache_hit_ratio": (None, (0.0, None), False, T, T, T),
-    "cache_connection_errors_per_s": (None, (0.0, None), False, T, T, T),
+    "cache_hit_ratio": ("ratio", (0.0, 1.0), False, A, N, N),
+    "cache_connection_errors_per_s": ("errors/s", (0.0, None), False, A, N, N),
     "cache_fallback_requests_per_s": ("req/s", (0.0, None), False, A, N, N),
 }
 
@@ -81,14 +82,16 @@ def test_registry_matches_approved_table(name):
     assert (spec.application, spec.database, spec.cache) == (application, database, cache)
 
 
-def test_only_r1_metrics_have_documented_units():
-    documented = {spec.name for spec in METRIC_REGISTRY.specs if spec.unit is not None}
+def test_every_metric_has_a_unit():
+    # D20: no unit is left undecided.
+    assert [s.name for s in METRIC_REGISTRY.specs if s.unit is None] == []
 
-    assert documented == {
-        MetricName.DB_CONNECTION_UTILISATION,
-        MetricName.DB_QUERIES_PER_S,
-        MetricName.CACHE_FALLBACK_REQUESTS_PER_S,
-    }
+
+def test_r1_units_are_unchanged():
+    # D20 keeps the three approved R1 units as they were.
+    assert METRIC_REGISTRY.get("db_connection_utilisation").unit == "ratio"
+    assert METRIC_REGISTRY.get("db_queries_per_s").unit == "queries/s"
+    assert METRIC_REGISTRY.get("cache_fallback_requests_per_s").unit == "req/s"
 
 
 def test_every_metric_is_non_negative_by_registry_metadata():
@@ -98,10 +101,21 @@ def test_every_metric_is_non_negative_by_registry_metadata():
         assert spec.bounds.minimum >= 0.0, spec.name
 
 
-def test_only_utilisation_has_a_documented_maximum():
-    with_maximum = {s.name for s in METRIC_REGISTRY.specs if s.bounds.maximum is not None}
+def test_only_the_three_ratios_have_a_maximum_of_one():
+    # D20: every other metric is unbounded above, by decision.
+    with_maximum = {s.name: s.bounds.maximum for s in METRIC_REGISTRY.specs if s.bounds.maximum}
 
-    assert with_maximum == {MetricName.DB_CONNECTION_UTILISATION}
+    assert with_maximum == {
+        MetricName.ERROR_RATE: 1.0,
+        MetricName.DB_CONNECTION_UTILISATION: 1.0,
+        MetricName.CACHE_HIT_RATIO: 1.0,
+    }
+
+
+def test_every_bounded_metric_has_unit_ratio():
+    for spec in METRIC_REGISTRY.specs:
+        if spec.bounds.maximum is not None:
+            assert spec.unit == "ratio", spec.name
 
 
 def test_only_connection_counts_are_whole_numbers():
@@ -118,22 +132,48 @@ def test_connections_max_minimum_encodes_positive_whole_number():
     assert spec.bounds.minimum == 1.0
 
 
-def test_fallback_metric_requires_cache_dependency():
-    spec = METRIC_REGISTRY.get(MetricName.CACHE_FALLBACK_REQUESTS_PER_S)
+@pytest.mark.parametrize(
+    "name",
+    [
+        MetricName.CACHE_HIT_RATIO,  # D21
+        MetricName.CACHE_CONNECTION_ERRORS_PER_S,  # D21
+        MetricName.CACHE_FALLBACK_REQUESTS_PER_S,  # D5
+    ],
+)
+def test_cache_metrics_require_cache_dependency(name):
+    spec = METRIC_REGISTRY.get(name)
 
     assert spec.requires_dependency_kind is DependencyKind.CACHE
+    assert spec.application is Applicability.APPLICABLE
 
 
 def test_no_other_metric_has_a_dependency_condition():
     conditional = [s.name for s in METRIC_REGISTRY.specs if s.requires_dependency_kind]
 
-    assert conditional == [MetricName.CACHE_FALLBACK_REQUESTS_PER_S]
+    assert conditional == [
+        MetricName.CACHE_HIT_RATIO,
+        MetricName.CACHE_CONNECTION_ERRORS_PER_S,
+        MetricName.CACHE_FALLBACK_REQUESTS_PER_S,
+    ]
 
 
 def test_tbd_is_distinct_from_not_applicable():
+    # D19: TBD stays a supported state for future metric definitions.
     assert Applicability.TBD != Applicability.NOT_APPLICABLE
-    assert METRIC_REGISTRY.get("request_rate_rps").database is Applicability.TBD
+    assert _spec(database=Applicability.TBD).database is Applicability.TBD
     assert METRIC_REGISTRY.get("db_queries_per_s").application is Applicability.NOT_APPLICABLE
+
+
+def test_no_registry_cell_is_tbd():
+    # D19: all 36 cells are decided.
+    for spec in METRIC_REGISTRY.specs:
+        for kind in ServiceKind:
+            assert spec.applicability_for(kind) is not Applicability.TBD, (spec.name, kind)
+
+
+def test_cache_service_has_no_applicable_metric():
+    # D16, D21: redis-cache keeps no metric snapshot.
+    assert all(spec.cache is Applicability.NOT_APPLICABLE for spec in METRIC_REGISTRY.specs)
 
 
 def test_spec_has_no_healthy_range_field():

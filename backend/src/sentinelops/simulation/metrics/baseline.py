@@ -4,10 +4,11 @@ The baseline describes each service in its normal, fault-free state. It never
 contains fault effects; those are applied separately by
 ``sentinelops.simulation.metrics.effects``.
 
-``DEFAULT_HEALTHY_BASELINE`` is ``healthy-baseline-v2`` (ADR-013 D15). Its
-values are **designed simulation values, not measured production values**: they
-are synthetic assumptions chosen to be consistent with the approved E1–E7
-topology and the default edge configuration (DOMAIN_MODEL.md §3.2, §5.6).
+``DEFAULT_HEALTHY_BASELINE`` is ``healthy-baseline-v3`` (ADR-013 D23, replacing
+v2 from D15). Its values are **designed simulation values, not measured
+production values**: they are synthetic assumptions chosen to be consistent
+with the approved E1–E7 topology, the default edge configuration and the
+cache-path read semantics (DOMAIN_MODEL.md §3.2, §5.6; ADR-013 D22).
 
 Each service's values use the domain metric contract (``MetricValues``), so the
 snapshot-only rules apply here too. Which metrics a service must have is checked
@@ -105,34 +106,48 @@ class HealthyBaseline(BaseModel):
             validate_metric_names_for_service(service_id, metrics.keys(), topology)
 
 
-# healthy-baseline-v2 (ADR-013 D15; DOMAIN_MODEL.md §5.6). Designed simulation
-# values, not measured production values. redis-cache has no entry because no
-# metric is documented as applicable to the cache kind (D16).
+# healthy-baseline-v3 (ADR-013 D22, D23; DOMAIN_MODEL.md §5.6). Designed
+# simulation values, not measured production values. redis-cache has no entry
+# because no metric applies to the cache kind (D16, D21); payment-service has no
+# cache metrics because it has no cache dependency (D5, D21).
 DEFAULT_HEALTHY_BASELINE = HealthyBaseline(
-    profile="healthy-baseline-v2",
+    profile="healthy-baseline-v3",
     service_metrics={
         "order-service": {
+            MetricName.REQUEST_RATE_RPS: 120.0,  # entry point
             MetricName.ERROR_RATE: 0.002,
+            MetricName.LATENCY_P50_MS: 120.0,
             MetricName.LATENCY_P99_MS: 450.0,
-            MetricName.CACHE_FALLBACK_REQUESTS_PER_S: 0.0,  # E7 cache dependency (D5)
+            MetricName.CACHE_HIT_RATIO: 0.70,  # E7 default hit ratio
+            MetricName.CACHE_CONNECTION_ERRORS_PER_S: 0.0,
+            MetricName.CACHE_FALLBACK_REQUESTS_PER_S: 0.0,  # a normal miss is no fallback
         },
         "payment-service": {
+            MetricName.REQUEST_RATE_RPS: 36.0,  # 0.30 x 120 (E1)
             MetricName.ERROR_RATE: 0.001,  # replaces payment_failure_rate (D13)
+            MetricName.LATENCY_P50_MS: 150.0,
             MetricName.LATENCY_P99_MS: 400.0,  # 2x stays below the 2000 ms E1 timeout
         },
         "inventory-service": {
+            MetricName.REQUEST_RATE_RPS: 72.0,  # 0.60 x 120 (E2)
             MetricName.ERROR_RATE: 0.002,
+            MetricName.LATENCY_P50_MS: 40.0,
             MetricName.LATENCY_P99_MS: 150.0,  # 2x stays below the 1000 ms E2 timeout
-            MetricName.CACHE_FALLBACK_REQUESTS_PER_S: 0.0,  # E6 cache dependency (D5)
+            MetricName.CACHE_HIT_RATIO: 0.90,  # E6 default hit ratio
+            MetricName.CACHE_CONNECTION_ERRORS_PER_S: 0.0,
+            MetricName.CACHE_FALLBACK_REQUESTS_PER_S: 0.0,
         },
         "database": {
+            MetricName.LATENCY_P99_MS: 20.0,
             MetricName.DB_CONNECTIONS_ACTIVE: 35.0,
             MetricName.DB_CONNECTIONS_MAX: 100.0,
             MetricName.DB_CONNECTION_WAIT_MS: 1.0,
             MetricName.DB_CONNECTION_UTILISATION: 0.35,  # 35 / 100
-            # One query per DB request: order 120 + payment 0.30 x 120 = 36
-            # + inventory cache misses 72 x (1 - 0.90) = 7.2.
-            MetricName.DB_QUERIES_PER_S: 163.2,
+            # D22 cache-path reads, one query per database access:
+            # order 120 x 1.00 + 120 x 0.40 x (1 - 0.70) = 134.4
+            # payment 36 x 1.00 = 36
+            # inventory 72 x 1.00 + 72 x 0.90 x (1 - 0.90) = 78.48
+            MetricName.DB_QUERIES_PER_S: 248.88,
         },
     },
 )

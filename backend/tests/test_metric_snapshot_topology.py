@@ -31,11 +31,21 @@ TIMESTAMP = datetime(2026, 12, 3, 10, 0, tzinfo=UTC)
 
 M = MetricName
 
+# Application metrics for every application service (D19), plus the cache
+# metrics for callers with a cache dependency (D5, D21).
+APP = (M.REQUEST_RATE_RPS, M.ERROR_RATE, M.LATENCY_P50_MS, M.LATENCY_P99_MS)
+CACHE_CALLER = (
+    M.CACHE_HIT_RATIO,
+    M.CACHE_CONNECTION_ERRORS_PER_S,
+    M.CACHE_FALLBACK_REQUESTS_PER_S,
+)
+
 EXPECTED_APPLICABLE = {
-    "order-service": (M.ERROR_RATE, M.LATENCY_P99_MS, M.CACHE_FALLBACK_REQUESTS_PER_S),
-    "payment-service": (M.ERROR_RATE, M.LATENCY_P99_MS),
-    "inventory-service": (M.ERROR_RATE, M.LATENCY_P99_MS, M.CACHE_FALLBACK_REQUESTS_PER_S),
+    "order-service": APP + CACHE_CALLER,
+    "payment-service": APP,
+    "inventory-service": APP + CACHE_CALLER,
     "database": (
+        M.LATENCY_P99_MS,
         M.DB_CONNECTIONS_ACTIVE,
         M.DB_CONNECTIONS_MAX,
         M.DB_CONNECTION_WAIT_MS,
@@ -47,22 +57,36 @@ EXPECTED_APPLICABLE = {
 
 VALID_VALUES = {
     "order-service": {
+        "request_rate_rps": 120.0,
         "error_rate": 0.002,
+        "latency_p50_ms": 120.0,
         "latency_p99_ms": 450.0,
+        "cache_hit_ratio": 0.70,
+        "cache_connection_errors_per_s": 0.0,
         "cache_fallback_requests_per_s": 0.0,
     },
-    "payment-service": {"error_rate": 0.001, "latency_p99_ms": 400.0},
+    "payment-service": {
+        "request_rate_rps": 36.0,
+        "error_rate": 0.001,
+        "latency_p50_ms": 150.0,
+        "latency_p99_ms": 400.0,
+    },
     "inventory-service": {
+        "request_rate_rps": 72.0,
         "error_rate": 0.002,
+        "latency_p50_ms": 40.0,
         "latency_p99_ms": 150.0,
+        "cache_hit_ratio": 0.90,
+        "cache_connection_errors_per_s": 0.0,
         "cache_fallback_requests_per_s": 0.0,
     },
     "database": {
+        "latency_p99_ms": 20.0,
         "db_connections_active": 35,
         "db_connections_max": 100,
         "db_connection_utilisation": 0.35,
         "db_connection_wait_ms": 1.0,
-        "db_queries_per_s": 163.2,
+        "db_queries_per_s": 248.88,
     },
 }
 
@@ -89,15 +113,22 @@ def test_applicable_metrics_match_approved_table(service_id, topology):
     assert applicable_metric_names(service_id, topology) == EXPECTED_APPLICABLE[service_id]
 
 
-def test_payment_service_does_not_report_fallback_metric(topology):
-    # D5: payment-service has no cache dependency.
-    assert M.CACHE_FALLBACK_REQUESTS_PER_S not in applicable_metric_names(
-        "payment-service", topology
-    )
+@pytest.mark.parametrize("metric", CACHE_CALLER)
+def test_payment_service_does_not_report_cache_metrics(metric, topology):
+    # D5, D21: payment-service has no cache dependency.
+    assert metric not in applicable_metric_names("payment-service", topology)
+
+
+def test_database_reports_p99_but_not_p50(topology):
+    # D19: database latency is latency_p99_ms; no database p50 is defined.
+    names = applicable_metric_names("database", topology)
+
+    assert M.LATENCY_P99_MS in names
+    assert M.LATENCY_P50_MS not in names
 
 
 def test_cache_service_has_no_applicable_metric(topology):
-    # Every cache cell is TBD or "no" (D16).
+    # Every cache cell is "no" (D16, D19, D21).
     assert applicable_metric_names("redis-cache", topology) == ()
 
 
@@ -116,8 +147,9 @@ def test_fallback_rule_follows_topology_not_service_id():
         ),
     )
 
-    assert M.CACHE_FALLBACK_REQUESTS_PER_S in applicable_metric_names("payment-service", topology)
-    assert M.CACHE_FALLBACK_REQUESTS_PER_S not in applicable_metric_names("order-service", topology)
+    # The same rule covers all three cache metrics (D5, D21).
+    assert applicable_metric_names("payment-service", topology) == APP + CACHE_CALLER
+    assert applicable_metric_names("order-service", topology) == APP
 
 
 def test_dependent_on_cache_does_not_count_only_outgoing_edges():
@@ -141,7 +173,7 @@ def test_dependent_on_cache_does_not_count_only_outgoing_edges():
         ),
     )
 
-    assert applicable_metric_names("callee-a", topology) == (M.ERROR_RATE, M.LATENCY_P99_MS)
+    assert applicable_metric_names("callee-a", topology) == APP
 
 
 def test_applicable_names_are_in_declaration_order(topology):
@@ -165,6 +197,29 @@ def test_non_string_service_id_is_rejected(service_id, topology):
 
     with pytest.raises(TypeError, match="service_id must be a str"):
         validate_metric_names_for_service(service_id, ["error_rate"], topology)
+
+
+def test_tbd_cell_is_unexpected_even_when_no_current_cell_is_tbd(monkeypatch, topology):
+    # D19: TBD stays supported for future metrics and still counts as
+    # unexpected (D10). A patched registry makes error_rate TBD for application.
+    from sentinelops.domain import metric_registry
+    from sentinelops.evidence import validation
+
+    specs = tuple(
+        spec.model_copy(update={"application": metric_registry.Applicability.TBD})
+        if spec.name is M.ERROR_RATE
+        else spec
+        for spec in metric_registry.METRIC_REGISTRY.specs
+    )
+    monkeypatch.setattr(
+        validation, "METRIC_REGISTRY", metric_registry.MetricSpecRegistry(specs=specs)
+    )
+
+    assert M.ERROR_RATE not in applicable_metric_names("payment-service", topology)
+    with pytest.raises(UnexpectedMetricsError, match="error_rate"):
+        validate_metric_names_for_service(
+            "payment-service", ["error_rate", "latency_p99_ms"], topology
+        )
 
 
 @pytest.mark.parametrize("topology_value", [None, {}, "topology"])
@@ -211,15 +266,19 @@ def test_missing_applicable_metric_is_rejected(service_id, missing, topology):
         # Documented "no" cells.
         ("order-service", "db_queries_per_s", 1.0),
         ("database", "cache_fallback_requests_per_s", 0.0),
-        # D5: payment-service has no cache dependency.
+        # D5, D21: payment-service has no cache dependency.
         ("payment-service", "cache_fallback_requests_per_s", 0.0),
-        # TBD cells are undocumented, so unexpected (D10).
-        ("order-service", "request_rate_rps", 120.0),
-        ("order-service", "latency_p50_ms", 100.0),
+        ("payment-service", "cache_hit_ratio", 0.9),
+        ("payment-service", "cache_connection_errors_per_s", 0.0),
+        # D19 "no" cells.
         ("database", "error_rate", 0.0),
-        ("database", "latency_p99_ms", 20.0),
-        ("inventory-service", "cache_hit_ratio", 0.9),
-        ("order-service", "cache_connection_errors_per_s", 0.0),
+        ("database", "request_rate_rps", 1.0),
+        ("database", "latency_p50_ms", 1.0),
+        ("database", "cache_hit_ratio", 0.9),
+        ("database", "cache_connection_errors_per_s", 0.0),
+        ("order-service", "db_connections_active", 1.0),
+        ("order-service", "db_connections_max", 1.0),
+        ("order-service", "db_connection_wait_ms", 1.0),
     ],
 )
 def test_unexpected_metric_is_rejected(service_id, extra, value, topology):
@@ -246,7 +305,8 @@ def test_any_cache_snapshot_is_rejected(values, topology):
 
 
 def test_unexpected_is_reported_before_missing(topology):
-    values = {"error_rate": 0.001, "request_rate_rps": 10.0}
+    # cache_hit_ratio is unexpected for payment-service (D21); three metrics are missing.
+    values = {"error_rate": 0.001, "cache_hit_ratio": 0.5}
 
     with pytest.raises(UnexpectedMetricsError):
         validate_metric_snapshot_topology(_snapshot("payment-service", values), topology)
@@ -259,6 +319,7 @@ def test_all_missing_names_are_reported_in_declaration_order(topology):
         )
 
     assert raised.value.metric_names == (
+        "latency_p99_ms",
         "db_connections_active",
         "db_connections_max",
         "db_connection_wait_ms",
@@ -287,8 +348,11 @@ def test_name_validation_accepts_exact_set_in_any_order(topology):
     validate_metric_names_for_service("database", names, topology)
 
 
+PAYMENT_NAMES = ("request_rate_rps", "error_rate", "latency_p50_ms", "latency_p99_ms")
+
+
 def test_name_validation_accepts_string_values(topology):
-    validate_metric_names_for_service("payment-service", ["latency_p99_ms", "error_rate"], topology)
+    validate_metric_names_for_service("payment-service", list(reversed(PAYMENT_NAMES)), topology)
 
 
 def test_name_validation_rejects_missing_and_unexpected(topology):
@@ -297,7 +361,7 @@ def test_name_validation_rejects_missing_and_unexpected(topology):
 
     with pytest.raises(UnexpectedMetricsError):
         validate_metric_names_for_service(
-            "payment-service", ["error_rate", "latency_p99_ms", "latency_p50_ms"], topology
+            "payment-service", [*PAYMENT_NAMES, "cache_hit_ratio"], topology
         )
 
 
@@ -318,15 +382,13 @@ def test_name_validation_rejects_invalid_name_collections(metric_names, topology
 
 
 def test_name_validation_accepts_any_iterable_of_strings(topology):
-    names = ("error_rate", "latency_p99_ms")
+    names = PAYMENT_NAMES
 
     validate_metric_names_for_service("payment-service", names, topology)
     validate_metric_names_for_service("payment-service", iter(names), topology)
     validate_metric_names_for_service("payment-service", frozenset(names), topology)
     validate_metric_names_for_service(
-        "payment-service",
-        {MetricName.ERROR_RATE: 0.0, MetricName.LATENCY_P99_MS: 1.0}.keys(),
-        topology,
+        "payment-service", {MetricName(name): 1.0 for name in names}.keys(), topology
     )
 
 

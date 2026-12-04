@@ -450,7 +450,7 @@ Still unresolved. Numbering is kept from the 2026-12-02 draft for traceability.
 
 | # | Question | Why it matters |
 |---|---|---|
-| Q5 | Exact typed tool input and output schemas, especially filters for `query_service_logs()` and `get_service_metrics()`. | Depends on the sealed store, which is not built yet. `MetricSnapshot` exists (ADR-013 M4); its metric set per service is still partly TBD (ADR-013 Q-M1). |
+| Q5 | Exact typed tool input and output schemas, especially filters for `query_service_logs()` and `get_service_metrics()`. | Depends on the sealed store, which is not built yet. `MetricSnapshot` exists (ADR-013 M4), and its metric set per service is fully decided (ADR-013 D19–D21, implemented in M5). |
 | Q6 | Numeric limits (tool calls, iterations, invalid outputs, formatting retries, timeouts, output size). | Set only after the model is chosen by benchmarking. |
 | Q7 | Should `analyse_error_patterns()` cover the whole incident or one service per call? | Affects how much the agent can learn in one step and the size of untrusted output. |
 | Q8 | LangGraph checkpointing: in-memory only for the MVP, or persisted? | ADR-009 defers persistence; checkpoint state must stay JSON-safe either way (§4). |

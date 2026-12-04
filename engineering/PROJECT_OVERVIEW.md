@@ -56,10 +56,10 @@ baseline before introducing an LLM.
 
 Phase 1 (architecture and domain contracts) is approved. See
 `docs/architecture/DOMAIN_MODEL.md` v0.3 and ADR-001 to ADR-013. Implementation
-is part-way through the ADR-013 metric migration (M1–M4 implemented; M5–M7
+is part-way through the ADR-013 metric migration (M1–M5 implemented; M6–M7
 planned). The latest verified test results, with dates, are in
-`engineering/TEST_RESULTS.md` (1226 tests passing at the M4 verification,
-2026-12-04).
+`engineering/TEST_RESULTS.md` (1372 tests passing at the M5 verification,
+2026-12-05).
 
 **Implemented and tested** (`backend/src/sentinelops/`):
 
@@ -68,20 +68,21 @@ planned). The latest verified test results, with dates, are in
 - Identifier and datetime types; domain errors
 - Evidence: shared `Evidence` base, `LogEvent`, `HealthCheckResult`,
   `MetricSnapshot` (`values: Mapping[MetricName, float]`)
-- `MetricName` and the domain metric registry (units, validity bounds,
-  applicability by service kind)
+- `MetricName` and the domain metric registry: units, validity bounds and
+  applicability by service kind, all decided (ADR-013 D19–D21)
 - Topology-aware validation of health checks and of metric snapshots
   (applicability, cache-dependency rule, missing and unexpected metrics)
 - Scenario definitions, scenario registry and deterministic fixture loading
 - Deterministic metric snapshot generation from a designed healthy baseline
-  (`healthy-baseline-v2`) and generic metric effects
+  (`healthy-baseline-v3`) and generic metric effects
 - Import-boundary test (T1) for the DOMAIN_MODEL §2.2 layer rules
+- Schema leakage test (T2) for evidence and observable models
 
 **Not implemented yet:**
 
-- Remaining metric metadata (ADR-013 M5: TBD applicability, units, upper
-  bounds); retirement of the old simulation metric registry (M6); scenario
-  fault parameters (M7)
+- Retirement of the old simulation metric registry (ADR-013 M6); scenario
+  fault parameters (M7); healthy ranges for metrics (Q-M7, deferred to
+  evidence validation)
 - `RootCause`, `InvestigationResult`, `InvestigationTrace`
 - Sealed evidence store and canonical serialization / fingerprint
 - Log and health-check generation, `GroundTruth`

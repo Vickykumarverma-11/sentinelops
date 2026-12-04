@@ -438,3 +438,43 @@ M5, after the developer approves the proposal.
 - Developer review, then the M4 commit (not committed or pushed).
 - M5 proposal review.
 - Deferred: duplicated numeric validation; simulation `MetricRegistry.validate()` (M6); `-0.0` serialization test.
+
+## 2026-12-05 — M5: Final Metric Semantics and T2
+
+### Completed
+
+- **D15 reconciliation.** The v2 query rate 163.2 was shown to be inconsistent.
+  The developer approved the cache-path read rule (D22), which gives 248.88 queries/s.
+- **D19–D25** recorded in ADR-013 and DOMAIN_MODEL, reviewed, and six wording
+  corrections applied.
+- **Stage 1, registry:**
+  - units for all 12 metrics;
+  - maximum 1 for `error_rate` and `cache_hit_ratio`;
+  - all "not applicable" cells.
+- **Stage 2:**
+  - the seven new applicable cells, with the cache-dependency rule for the two
+    cache metrics;
+  - `healthy-baseline-v3`;
+  - completeness tests per service;
+  - `redis-cache` still has no snapshot.
+- **T2 schema leakage test:** 91 tests, including leaky-model self-tests,
+  negative controls and a mutation check.
+- **Results:**
+  - Tests first at each stage.
+  - 1372 passed; T1 has 0 violations; Ruff and format clean.
+  - New fingerprint `6d1b1f26…`, stable across hash seeds, 100 snapshots.
+
+### Pending
+
+- Developer review, then the M5 commit (not committed or pushed).
+- Deferred:
+  - Q-M7 healthy ranges;
+  - content leakage tests T3 and T9;
+  - adding tool output models to T2 when the tools exist;
+  - the query-to-connection relationship (M7);
+  - M6 retirement.
+
+### Next Milestone
+
+M6 (retire the simulation metric registry, loader and JSON), after the
+developer approves.

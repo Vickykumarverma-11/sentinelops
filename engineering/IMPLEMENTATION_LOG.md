@@ -1316,3 +1316,113 @@ files before the fixes.
 - duplicated numeric validation in `effects.py` and `metric_snapshot.py`;
 - the simulation `MetricRegistry.validate()` method (to M6, D18);
 - the `-0.0` canonical-serialization test (sealed store milestone).
+
+---
+
+## 2026-12-05 — M5: final metric semantics and T2 schema leakage test (ADR-013 migration)
+
+Starting point: M4 committed as `7cf9c7e`, 1226 tests passing. Every step was
+reviewed by the developer before the next one began.
+
+**Step 1, D15 reconciliation (decision, no code).**
+
+- A read-only derivation showed that v2's `db_queries_per_s = 163.2` was
+  internally inconsistent:
+  - it counted all order requests at the database but none of order's cache misses;
+  - it counted only cache misses for inventory, although E5's request share is 1.00;
+  - it applied the miss rate to all 72 inventory requests, although only 90 %
+    use the cache (E6 share 0.90).
+- The documents allowed two consistent readings: B (248.88) and C (136.08).
+  I stopped and asked.
+- The developer approved reading B (D22): a cache read is an additional read
+  on the cache path, a miss adds one database read, and one access is one query.
+  - order 120 + 120 × 0.40 × 0.30 = 134.4
+  - payment 36
+  - inventory 72 + 72 × 0.90 × 0.10 = 78.48
+  - **total 248.88 queries/s**
+  - A full cache outage adds the lost hits: +91.92, for 340.8 in total.
+
+**Step 2, decisions recorded (docs only).** D19–D25 were added to ADR-013 and
+DOMAIN_MODEL (§3.2, §3.3, §3.4, §5.4.1, §5.6, §6.2, R14). After review, six
+wording corrections were applied, including that M5 was "scheduled", not
+"implemented", at that point.
+
+**Stage 1, registry metadata** (`domain/metric_registry.py`):
+
+- Units for all 12 metrics (D20). The three R1 units are unchanged.
+- Maximum 1 for `error_rate` and `cache_hit_ratio`, joining `db_connection_utilisation`.
+- All 17 "not applicable" cells of D19.
+- The `_unit_tbd_spec` helper, which defaulted cells to TBD, was removed. Every
+  spec now states each value explicitly.
+- The seven cells D19 makes applicable were moved to Stage 2, with developer
+  approval: D10 would otherwise have made the v2 baseline and every generated
+  snapshot invalid.
+- Tests first: 21 failed before the change.
+
+**Stage 2, applicability and `healthy-baseline-v3`:**
+
+- **Registry:**
+  - Applicable: `request_rate_rps`, `latency_p50_ms`, `cache_hit_ratio`,
+    `cache_connection_errors_per_s` on application services; `latency_p99_ms` on `database`.
+  - The two cache metrics carry `requires_dependency_kind=CACHE` (D21), the
+    same rule as the fallback metric (D5). No cell is TBD.
+  - The `_TBD` alias is gone; `Applicability.TBD` stays for future metrics.
+- **`simulation/metrics/baseline.py`:** `healthy-baseline-v3` as in DOMAIN_MODEL
+  §5.6, with the D22 arithmetic as a comment.
+  - No `redis-cache` entry, no payment cache metrics, no database p50.
+- **Generator:** no code change. It derives each service's metric set from the
+  registry and the topology.
+- **Tests first:** 59 failed before the change.
+- **Six existing tests hard-coded the old payment or database metric sets, or
+  163.2.** Each was updated to the new sets and still checks the same thing.
+- **`test_metric_snapshot.py` keeps 163.2 as a sample value:** those tests are
+  snapshot-only and don't involve the baseline.
+
+**T2** (`tests/test_schema_label_leakage.py`, new, 91 tests), as in D25:
+
+- **Coverage:** `LogEvent`, `HealthCheckResult`, `MetricSnapshot`, `Incident`,
+  `ServiceTopology`, `Service` and `Dependency`, each in validation and
+  serialization mode.
+- **Walker:**
+  - recursive over every nested dict and list;
+  - field names from `properties` and `required`, plus mapping keys pinned by
+    `propertyNames`;
+  - enum and const values;
+  - exact matching only.
+- **Discovery test:** every `Evidence` subclass in `sentinelops.domain` must be covered.
+- **Sync test:** `FaultCategory` values must equal the test's list.
+- **Self-tests:** 9 leaky models, and each of the 12 forbidden names and 14
+  forbidden values on its own.
+- **Negative controls:** `database`, `error_type`, `cache_hit_ratio`,
+  `controller`, `seed_bank`, `roles_total` and others pass.
+- **Mutation check on scratch copies:** no recursion → 22 failures; substring
+  matching → 2; skipping the extra-fields check → 2.
+
+**Close-out documentation:**
+
+- **Status lines updated** in DOMAIN_MODEL (header, §0 metric and isolation
+  rows, §5.6 note, R14), ADR-013 (index, status, M5 row), AI_INVESTIGATOR Q5
+  and PROJECT_OVERVIEW.
+
+**Results:**
+
+- 1372 passed.
+- Generator: 100 snapshots, `MET-0001` to `MET-0100`, fingerprint
+  `6d1b1f26884f49514982aaacfddcf1b6088ba8fd102ca41fdb89fd5c779820c6`.
+- Details in TEST_RESULTS.
+
+**Remaining limitations and deferred items:**
+
+- **T2 checks schema shape only.** Free-form content (`LogEvent.message`,
+  `attributes` keys and values, `HealthCheckResult.detail`) needs T3 and T9. Schema
+  inspection does not prevent prompt injection.
+- **Tool output models** must be added to T2's covered list when the
+  diagnostic tools are built.
+- **Role and outcome values** are written into the test until `GroundTruth`
+  and its enums exist; then sync tests should be added.
+- **Q-M7 healthy ranges** are deferred to evidence validation (D24).
+- **Query rate to active connections** is undefined; it is decided in M7 and is
+  needed by T7.2.
+- **M6 still pending:** retiring the simulation registry, loader and JSON.
+- **Carried over from M4:** duplicated numeric validation in effects and
+  snapshot, and the `-0.0` canonical-serialization test.

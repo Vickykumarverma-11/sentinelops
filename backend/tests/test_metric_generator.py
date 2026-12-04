@@ -60,6 +60,39 @@ SNAPSHOT_SERVICE_IDS = (
 )
 
 
+# Exact metric set per reporting service (ADR-013 D10, D19, D21), written
+# literally in MetricName declaration order.
+EXPECTED_METRICS = {
+    "order-service": (
+        "request_rate_rps",
+        "error_rate",
+        "latency_p50_ms",
+        "latency_p99_ms",
+        "cache_hit_ratio",
+        "cache_connection_errors_per_s",
+        "cache_fallback_requests_per_s",
+    ),
+    "payment-service": ("request_rate_rps", "error_rate", "latency_p50_ms", "latency_p99_ms"),
+    "inventory-service": (
+        "request_rate_rps",
+        "error_rate",
+        "latency_p50_ms",
+        "latency_p99_ms",
+        "cache_hit_ratio",
+        "cache_connection_errors_per_s",
+        "cache_fallback_requests_per_s",
+    ),
+    "database": (
+        "latency_p99_ms",
+        "db_connections_active",
+        "db_connections_max",
+        "db_connection_wait_ms",
+        "db_connection_utilisation",
+        "db_queries_per_s",
+    ),
+}
+
+
 @pytest.fixture
 def generate(topology):
     """Call the generator with valid defaults; keyword overrides replace them."""
@@ -318,6 +351,30 @@ def test_topology_input_order_does_not_change_output(generate, topology):
     assert generate(topology=reversed_topology) == generate()
 
 
+@pytest.mark.parametrize("service_id", list(EXPECTED_METRICS))
+def test_every_snapshot_has_exactly_the_applicable_metrics(service_id, generate):
+    # D10 completeness: every applicable metric, nothing else, in declaration order.
+    snapshots = [s for s in generate() if s.service_id == service_id]
+
+    assert len(snapshots) == 25
+    for snapshot in snapshots:
+        assert tuple(name.value for name in snapshot.values) == EXPECTED_METRICS[service_id]
+
+
+def test_reference_run_has_100_snapshots_and_none_for_redis(generate):
+    snapshots = generate()
+
+    assert len(snapshots) == 100
+    assert {s.service_id for s in snapshots} == set(EXPECTED_METRICS)
+    assert "redis-cache" not in {s.service_id for s in snapshots}
+
+
+def test_healthy_database_query_rate_is_d22_value(generate):
+    database = [s for s in generate() if s.service_id == "database"]
+
+    assert {s.values[MetricName.DB_QUERIES_PER_S] for s in database} == {248.88}
+
+
 def test_healthy_snapshots_equal_baseline(generate):
     for snapshot in generate():
         assert dict(snapshot.values) == dict(
@@ -384,7 +441,7 @@ def test_baseline_with_unexpected_metric_is_rejected(generate):
 
 
 def test_baseline_checked_against_topology_not_service_ids(generate):
-    # Without the E7 cache edge, order-service must not report the fallback metric (D5).
+    # Without the E7 cache edge, order-service must not report cache metrics (D5, D21).
     services = tuple(
         Service(id=i, display_name=i, kind=k)
         for i, k in [("order-service", ServiceKind.APPLICATION), ("redis-cache", ServiceKind.CACHE)]

@@ -208,10 +208,47 @@ def test_utilisation_bounds_are_inclusive(value):
     )
 
 
-@pytest.mark.parametrize("name", ["error_rate", "latency_p99_ms", "db_queries_per_s"])
-def test_metrics_without_documented_maximum_accept_large_values(name):
-    # No upper bound is invented (D11); only the minimum is enforced.
+RATIO_METRICS = ("error_rate", "cache_hit_ratio", "db_connection_utilisation")
+
+
+@pytest.mark.parametrize(
+    "name",
+    [
+        name.value
+        for name in MetricName
+        if name.value not in RATIO_METRICS
+        and name not in {MetricName.DB_CONNECTIONS_ACTIVE, MetricName.DB_CONNECTIONS_MAX}
+    ],
+)
+def test_unbounded_metrics_accept_large_values(name):
+    # D20: no upper bound, by decision; only the minimum is enforced.
     assert _snapshot({name: 1e12}).values[name] == 1e12
+
+
+@pytest.mark.parametrize("name", ["db_connections_active", "db_connections_max"])
+def test_connection_counts_have_no_upper_validity_bound(name):
+    # Only D6 (active <= max) relates them; neither has a maximum of its own.
+    assert _snapshot({name: 10**9}).values[name] == float(10**9)
+
+
+@pytest.mark.parametrize("name", ["error_rate", "cache_hit_ratio"])
+@pytest.mark.parametrize("value", [0, 0.0, 0.5, 1, 1.0])
+def test_new_ratio_bounds_are_inclusive(name, value):
+    # D20: maximum 1, inclusive; int input is stored as float (D12).
+    assert _snapshot({name: value}).values[name] == float(value)
+
+
+@pytest.mark.parametrize("name", ["error_rate", "cache_hit_ratio"])
+@pytest.mark.parametrize("value", [1.000001, 1.0000000001, 2, 1e12])
+def test_new_ratios_above_one_are_rejected(name, value):
+    with pytest.raises(ValidationError, match="above its maximum"):
+        _snapshot({name: value})
+
+
+@pytest.mark.parametrize("name", ["error_rate", "cache_hit_ratio"])
+def test_new_ratios_below_zero_are_rejected(name):
+    with pytest.raises(ValidationError, match="below its minimum"):
+        _snapshot({name: -0.000001})
 
 
 # --- D14: connection counts -------------------------------------------------------

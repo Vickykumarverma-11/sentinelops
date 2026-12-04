@@ -92,3 +92,33 @@
     `None` is still accepted, `-1` rejected, and JSON `12` round-trips as `12.0`.
 - **Lesson:** every float field that reaches canonical serialization needs
   `allow_inf_nan=False`. `ge=0` rejects NaN but not `+inf`.
+
+---
+
+## BUG-004: Healthy baseline v2 `db_queries_per_s` derivation was inconsistent
+
+- **Found:** 2026-12-05, during the M5 review of healthy-baseline values.
+- **Status:** Fixed (2026-12-05, ADR-013 D22, D23).
+- **Symptom:** `healthy-baseline-v2` had `db_queries_per_s = 163.2`, derived as
+  "order 120 + payment 36 + inventory cache misses 7.2 (72 × 0.10)".
+- **Root cause:** the derivation applied the cache model inconsistently.
+  - It counted all order requests at the database, but none of order's cache misses.
+  - It counted only inventory's cache misses, although E5's request share is 1.00.
+  - It applied the 10 % miss rate to all inventory requests, although only 90 %
+    use the cache (E6 share 0.90).
+  - The documents did not state whether a cache hit replaces the database
+    access, so two consistent readings existed.
+- **Fix:**
+  - **Decision (D22):** the developer chose the cache-path read rule: an extra
+    read per cache-using request, and a miss adds one database read.
+  - **Value:** 248.88 queries/s, in `healthy-baseline-v3` (D23).
+  - **History:** the old value and its reasoning are kept in DOMAIN_MODEL §5.6
+    and ADR-013 D15.
+- **Regression tests:**
+  - `test_metric_baseline.py::test_database_query_rate_follows_cache_path_reads`
+    recomputes the value from the §3.2 defaults and the baseline request rates.
+  - `test_per_caller_query_contributions` checks 134.4, 36 and 78.48.
+  - `test_metric_generator.py::test_healthy_database_query_rate_is_d22_value`
+    checks every generated database snapshot.
+- **Lesson:** a designed value needs its derivation written as a formula that
+  a test can recompute, not as prose.

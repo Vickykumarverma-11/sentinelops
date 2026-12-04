@@ -660,3 +660,59 @@ reformatted them, layout only.
 | `git diff --check` (repo root) | no output, exit 0. Untracked `tests/test_metric_snapshot_topology.py`: 0 trailing-whitespace lines. |
 
 Total 1226 = 1205 + 21.
+
+---
+
+## 2026-12-05 — M5: final metric semantics and T2
+
+Environment: Python 3.13.18, pydantic 2.14.4, pytest 9.2.0, Ruff 0.17.6.
+Commands were run from `backend/`; `git diff --check` from the repository root.
+Baseline: 1226 passed (M4, commit `7cf9c7e`).
+
+**Tests first (before each implementation step):**
+
+| Stage | Result on unchanged code | After the change |
+|---|---|---|
+| Stage 1, registry units, bounds, N/A cells | 21 failed, 276 passed (3 files) | 297 passed (3 files); full suite 1264 |
+| Stage 2, applicable cells, baseline v3 | 59 failed, 1222 passed (full suite) | 1281 passed |
+| T2 (new file) | n/a (no implementation under test) | 91 passed; full suite 1372 |
+
+T2 mutation check (scratch copies, not committed):
+
+| Broken checker | Result |
+|---|---|
+| no recursion | 22 failed |
+| substring matching | 2 failed |
+| extra-fields check skipped | 2 failed |
+
+**Final M5 verification (latest verified result, 2026-12-05):**
+
+| Command | Result |
+|---|---|
+| `pytest -q` | **1372 passed in 1.30s** |
+| `pytest -q tests/test_metric_spec_registry.py` | 81 passed |
+| `pytest -q tests/test_metric_snapshot.py` | 150 passed |
+| `pytest -q tests/test_metric_snapshot_topology.py` | 68 passed |
+| `pytest -q tests/test_metric_baseline.py` | 54 passed |
+| `pytest -q tests/test_metric_generator.py` | 95 passed |
+| `pytest -q tests/test_schema_label_leakage.py` | 91 passed |
+| `pytest -q tests/test_import_boundaries.py` | 83 passed (T1: 0 violations) |
+| `pytest -q tests/test_metric_generator.py::test_output_is_identical_across_hash_seeds` | 1 passed |
+| `ruff check .` | All checks passed! |
+| `ruff format --check .` | 61 files already formatted |
+| Generator fingerprint script, `PYTHONHASHSEED` = 0, 1, 12345, random | 100 snapshots, `INC-A1B2C3-MET-0001` to `-MET-0100`, SHA-256 `6d1b1f26884f49514982aaacfddcf1b6088ba8fd102ca41fdb89fd5c779820c6` every time |
+| `git diff --check` (repo root) | no output, exit 0 |
+
+**Generator fingerprint:**
+
+- **M5:** `6d1b1f26884f49514982aaacfddcf1b6088ba8fd102ca41fdb89fd5c779820c6`.
+- **M4:** `c5fd56eae757867af2c5d1d3752dfcb6638be39610e382861fe59ed1946bd4bf`.
+- **Why it changed:** the change was intended (D22, D23). Each snapshot now
+  holds more metrics, and `db_queries_per_s` is 248.88.
+- **What didn't change:** the snapshot count (100) and the (timestamp, service)
+  order (`c91b9e61…`).
+- **Reference input:** the approved E1–E7 topology, window 2026-12-03
+  10:00–12:00 UTC, 5-minute interval, no effects, `DEFAULT_HEALTHY_BASELINE`.
+- **Payload hashed:** each snapshot's `model_dump_json()`, joined by newlines.
+
+Total 1372 = 1226 + 38 (Stage 1) + 17 (Stage 2) + 91 (T2).

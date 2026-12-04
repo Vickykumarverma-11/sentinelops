@@ -7,7 +7,9 @@
 > **Date:** 2026-11-27 (contracts) · status updated 2026-12-02 (no contract changes)
 > · metric contract amended 2026-12-04 by ADR-013 (§3.5, §5.6), including the
 > pre-M4 decisions D10–D18. The metric code conforms to §5.6 after migration step
-> M4 (2026-12-04); remaining TBD metadata is open for M5 (§0, R14).
+> M4 (2026-12-04). The M5 metric decisions D19–D25 were accepted 2026-12-05
+> (§3.2, §3.4, §5.6, §6.2) and were implemented in migration step M5 on
+> 2026-12-05 (§0, R14).
 > **Scope:** Domain design. The planned AI investigator is specified separately in
 > [`AI_INVESTIGATOR.md`](AI_INVESTIGATOR.md).
 
@@ -29,7 +31,7 @@ date. The metric row reflects ADR-013 migration step M4 (2026-12-04); see
 | `HealthCheckResult` | §5.7 | **Implemented** |
 | Topology-aware health-check validation (`evidence/validation.py`) | §5.7 | **Implemented** |
 | Static no-validation-bypass scan of production code | §6.3 | **Implemented** (test) |
-| `MetricSnapshot`, `MetricName`, metric registry, topology-aware metric validation | §5.6 | **Implemented** (ADR-013 M2–M4, 2026-12-04). `domain/metric_snapshot.py` (`values: Mapping[MetricName, float]`, bounds, whole numbers, D6), `domain/metric_name.py`, `domain/metric_registry.py`, and `validate_metric_snapshot_topology()` in `evidence/validation.py`. TBD applicability, units and upper bounds remain open (Q-M1, Q-M3; M5). The old simulation registry, loader and JSON are unused and retired in M6. *(Row updated 2026-12-04; other rows not re-verified.)* |
+| `MetricSnapshot`, `MetricName`, metric registry, topology-aware metric validation | §5.6 | **Implemented** (ADR-013 M2–M4, 2026-12-04). `domain/metric_snapshot.py` (`values: Mapping[MetricName, float]`, bounds, whole numbers, D6), `domain/metric_name.py`, `domain/metric_registry.py`, and `validate_metric_snapshot_topology()` in `evidence/validation.py`. M5 (2026-12-05): final applicability, units and upper bounds (D19–D21) in the registry, `healthy-baseline-v3` (D22, D23), and the T2 schema leakage test (D25, `tests/test_schema_label_leakage.py`). The old simulation registry, loader and JSON are unused and retired in M6. *(Row updated 2026-12-04; other rows not re-verified.)* |
 | `RootCause`, `RootCauseCategory` | §5.4 | Not implemented |
 | `InvestigationResult`, `InvestigationTrace` | §5.8, §5.9 | Not implemented |
 | Sealed `EvidenceStore`, canonical serialization, fingerprint | §6.3, §6.5 | Not implemented |
@@ -37,7 +39,7 @@ date. The metric row reflects ADR-013 migration step M4 (2026-12-04); see
 | Diagnostic tools, rules engine, evidence validator (§5.4.1) | §2, §5.4.1 | Not implemented |
 | LangGraph investigator | [`AI_INVESTIGATOR.md`](AI_INVESTIGATOR.md) | Not implemented (planned) |
 | Remediation, evaluation, API | §2 | Not implemented |
-| Isolation tests T1–T4, T8–T10 | §6.2 | Not implemented (need the modules they guard) |
+| Isolation tests T1–T4, T8–T10 | §6.2 | T1 implemented (ADR-013 M1). T2 implemented for the current evidence and observable models (ADR-013 M5, D25); tool output models join when the tools exist. T3, T4, T8–T10 not implemented (need the modules they guard) |
 
 ## Amendment to v0.3: metric contract (ADR-013, 2026-12-04)
 
@@ -48,7 +50,7 @@ date. The metric row reflects ADR-013 migration step M4 (2026-12-04); see
 | D4, D8 | No metrics outside §5.6 are part of the contract. `cpu_utilization` and `memory_utilization` are deferred from the MVP. |
 | D5 | `cache_fallback_requests_per_s` applies to application services **with a `cache` dependency** (§3.5, §5.6). |
 | D6 | Snapshots must be non-empty. Consistency rules within a snapshot are stated explicitly (§5.6). |
-| D7 | Applicability is by service kind. Undocumented entries are marked TBD in §5.6 (open question Q-M1). |
+| D7 | Applicability is by service kind. Undocumented entries are marked TBD in §5.6 (open question Q-M1). *Resolved by D19.* |
 | D10 | A snapshot holds exactly the metrics documented as applicable to its service. Missing and unexpected metrics are rejected; TBD counts as unexpected (§5.6). |
 | D11 | All 12 metrics have validity minimum 0, recorded in the registry. No other metadata is inferred. |
 | D12 | `int` and `float` accepted and stored as `float`; `bool`, `str`, `Decimal`, NaN and ±inf rejected. |
@@ -56,9 +58,19 @@ date. The metric row reflects ADR-013 migration step M4 (2026-12-04); see
 | D14 | Connection counts are whole numbers; `db_connections_max ≥ 1`; `0 ≤ active ≤ max`. |
 | D15, D16 | Healthy baseline v2 (designed values, §5.6). A service with no applicable metric gets no snapshot. |
 | D17 | Snapshot-only rules live in the model; topology-aware rules live in `evidence/validation.py`. |
+| D19 (2026-12-05) | Every applicability cell is decided; none is TBD. `Applicability.TBD` stays available for future metrics and still counts as unexpected (§5.6). |
+| D20 (2026-12-05) | Units for all 12 metrics. Upper bound 1 for `error_rate` and `cache_hit_ratio`; every other metric except `db_connection_utilisation` has no upper bound, by decision (§5.6). |
+| D21 (2026-12-05) | `cache_hit_ratio` and `cache_connection_errors_per_s` are reported by application callers with a `cache` dependency, as aggregate service-level values. `redis-cache` still has no snapshot (§3.4, §5.6). |
+| D22 (2026-12-05) | Cache-path read semantics. Corrects the D15 derivation of `db_queries_per_s` from 163.2 to 248.88 (§3.2, §5.6). |
+| D23 (2026-12-05) | `healthy-baseline-v3` replaces v2 (§5.6). |
+| D24 (2026-12-05) | Healthy ranges ("normal bounds", Q-M7) stay deferred to the evidence-validation milestone (§5.4.1). |
+| D25 (2026-12-05) | T2 schema leakage contract (§6.2). |
 
-No other section changes. Topology, propagation, root causes, isolation and
-outcomes are unchanged.
+D10–D18 change no other section. The D19–D25 update (2026-12-05) also adds
+notes to §3.2 (cache-path reads), §3.3 (cross-reference), §3.4 (where metric
+signals are reported), §5.4.1 (Q-M7 deferral) and §6.2 (T2 contract). These
+notes record metric semantics only: topology, propagation, root causes,
+isolation and outcomes are unchanged.
 
 ## Changes from v0.2
 
@@ -227,6 +239,43 @@ They aren't constants in code (§3.2.1).
 | E6 | inventory → redis | cache | soft | read-through cache of stock levels (baseline hit ratio ≈ 0.90) | 0.90 | 50 ms |
 | E7 | order → redis | cache | soft | read cache for order summaries (baseline hit ratio ≈ 0.70) | 0.40 | 50 ms |
 
+**Cache-path reads (ADR-013 D22, accepted 2026-12-05).** How a caller's
+requests turn into database queries:
+
+1. Request shares are as in the table. E3, E4 and E5 stay at 1.00: every
+   request of order, payment and inventory makes the database access these
+   edges count.
+2. A request that uses a cache edge (E6, E7) makes an **additional read** on
+   the cache path. That read does not replace the database access counted by
+   E3/E5.
+3. A cache hit serves the additional read from the cache. A cache miss serves
+   it from the database through the fallback edge (E6 → E5, E7 → E3), adding
+   one database read.
+4. One database access is one query (the D15 assumption, kept).
+
+So, per caller: `queries/s = rate × db_share + rate × cache_share × (1 − hit_ratio)`.
+With the default configuration and the baseline request rates (§5.6):
+
+| Caller | Calculation | Queries/s |
+|---|---|---|
+| order-service | 120 × 1.00 + 120 × 0.40 × (1 − 0.70) = 120 + 14.4 | 134.4 |
+| payment-service | 36 × 1.00 | 36.0 |
+| inventory-service | 72 × 1.00 + 72 × 0.90 × (1 − 0.90) = 72 + 6.48 | 78.48 |
+| **database total** | 134.4 + 36 + 78.48 | **248.88** |
+
+**During a full cache outage**, every cache-path read falls back to the
+database, so the added load is the **lost hits** (§3.3 "in proportion to the
+lost hit ratio"): order 120 × 0.40 × 0.70 = 33.6, inventory 72 × 0.90 × 0.90
+= 58.32, together +91.92 queries/s, for 340.8 queries/s in total. The callers'
+`cache_fallback_requests_per_s` is then the whole cache-path volume, order
+120 × 0.40 = 48 and inventory 72 × 0.90 = 64.8; in a healthy state it is 0,
+because a normal miss is not a fallback. A partial outage scales these by the
+failing fraction. These are consequences of the default configuration, not
+code constants (§3.2.1); T7.1 (queries higher than the pre-incident samples)
+holds for any outage with a non-zero lost hit ratio. How query volume maps to
+active connections, which T7.2 and the fallback ceiling depend on, is not
+defined here; it is decided with the scenario fault parameters (ADR-013 M7).
+
 #### 3.2.1 Explicit scenario configuration
 
 Every number that shapes propagation comes from the scenario definition. The
@@ -305,7 +354,8 @@ degrades:**
   like a circuit breaker opening. N is a scenario parameter.
 - Caller latency rises by the fallback cost: cache hit ratio × (DB read latency − cache latency).
 - **Fallback load is transferred to `database`.** Active connections and query
-  rate rise in proportion to the lost hit ratio. This is the main source of
+  rate rise in proportion to the lost hit ratio (query arithmetic in §3.2,
+  ADR-013 D22). This is the main source of
   misleading DB evidence. How much load is allowed is governed per scenario (§3.5).
 - Caller dependency check for redis → `unhealthy`. Caller readiness → `healthy`.
 
@@ -341,6 +391,15 @@ deterministic and well-defined because the graph is a DAG.
 | `redis_outage` (`redis-cache`) | redis liveness `unhealthy`; `cache_connection_errors_per_s` high | inventory, order: latency up, `cache_fallback_requests_per_s` up, `WARNING CacheUnavailableError`; **database: query rate, connections and latency up from fallback load** | DB metrics rising. In the protected-fallback scenario the DB stays below its configured ceiling (§3.5) | payment |
 | `payment_service_failure` (`payment-service`) | payment error_rate high with **its own** `error_type` (e.g. `PaymentProcessingError`); payment dep check → database `healthy` | order: checkout errors with `DependencyUnavailableError dependency=payment-service` | — | inventory, database, redis |
 | `application_latency_regression` (X ∈ {order, payment, inventory}) | X p99 ≥ 2× baseline; X error_rate low; **all of X's dependency checks `healthy`**; deployment marker log on X shortly before onset | Dependents of X: latency up, possibly `DependencyTimeoutError` | Dependents may show *errors* while X shows only latency | Everything X doesn't call or isn't called by |
+
+**Where the metric signals are reported (ADR-013 D19, D21).** The cache metrics
+`cache_connection_errors_per_s` and `cache_hit_ratio` are reported by the
+**callers** that have a `cache` dependency (order-service, inventory-service),
+as one aggregate value per service, not per edge. `redis-cache` has no metric
+snapshot; its own health is observed through `HealthCheckResult` (redis
+liveness). So the `redis_outage` root-cause signal "`cache_connection_errors_per_s`
+high" appears in snapshots whose `service_id` is a caller. Database latency is
+`latency_p99_ms` on `database`.
 
 **Why `payment_service_failure` and `application_latency_regression` on payment are different:**
 the first is about errors that payment-service produces itself. The second is
@@ -606,6 +665,13 @@ fails the check for its dependent `order-service`.
 This rule is specified here and implemented in the evidence-validation
 milestone.
 
+**"Normal bounds" is still undefined (ADR-013 Q-M7, deferred by D24).** Registry
+bounds are validity bounds, not healthy ranges. How a `MetricSnapshot` shows
+"within normal bounds" is decided with Q-M7 in the evidence-validation
+milestone; M5 adds no thresholds. Because
+`redis-cache` has no metric snapshot (D16, D21), evidence that redis is healthy
+can only be a `dependency` health check from X.
+
 ### 5.5 LogEvent (evidence)
 
 | Field | Type | Validation |
@@ -619,8 +685,9 @@ milestone.
 
 ### 5.6 MetricSnapshot (evidence) — amended by ADR-013
 
-> This is the **approved contract** (ADR-013, 2026-12-04, D1–D18). It is
-> implemented by migration step M4 (§0). Entries marked TBD are still open for M5.
+> This is the **approved contract** (ADR-013, D1–D18 on 2026-12-04, D19–D25 on
+> 2026-12-05). D1–D18 are implemented by migration step M4, D19–D23 by step
+> M5 (2026-12-05, §0). No entry is TBD.
 
 **Location (ADR-013 D2):** `MetricSnapshot` lives in `domain/metric_snapshot.py`.
 `MetricName` and the metric registry (unit, bounds, applicable kinds) also live
@@ -636,10 +703,13 @@ in `domain/`. All of them can be imported without importing `simulation`, as
 `bool`, `str`, `Decimal`, NaN, +inf and −inf are rejected. Keys are
 `MetricName` members or their exact string values (JSON input).
 
-**Validity bounds and counts (ADR-013 D11, D14).** Every metric has minimum 0,
+**Validity bounds and counts (ADR-013 D11, D14, D20).** Every metric has minimum 0,
 recorded in the registry. `db_connections_active` and `db_connections_max` are
-whole numbers, and `db_connections_max ≥ 1` (whole and > 0). Validity bounds say
-what a value can be at all. They are **not** healthy ranges (Q-M7).
+whole numbers, and `db_connections_max ≥ 1` (whole and > 0). `error_rate`,
+`cache_hit_ratio` and `db_connection_utilisation` have maximum 1. Every other
+metric has **no upper bound, by decision** (D20): an absent maximum is a decided
+"unbounded", not an open question. Validity bounds say what a value can be at
+all. They are **not** healthy ranges (Q-M7, D24).
 
 **Consistency rules within one snapshot (ADR-013 D6):**
 
@@ -666,27 +736,35 @@ model enforces them.
   topology that is `redis-cache`, whose health remains observable through
   `HealthCheckResult` (§3.4).
 
-**`MetricName` MVP set.**
+**`MetricName` MVP set (final, ADR-013 D19–D21).**
 
-- **TBD** means the approved documents do not decide the entry. It does **not**
-  mean "not applicable", but until decided it may not appear in a snapshot.
-  These entries are open question Q-M1 in ADR-013 (M5).
-- Units and upper bounds for metrics not from R1 are still open (rest of Q-M3, M5).
+- Every cell is decided. "yes†" means: only for an application service with at
+  least one `cache` dependency (the D5 condition), reported as one aggregate
+  value for the service.
+- `Applicability.TBD` remains a supported state for **future** metrics. A TBD
+  cell would mean "not decided" (not "not applicable") and would still be
+  rejected as unexpected (D10). No current cell uses it.
 
 | `MetricName` | Unit | Validity bounds | application | database | cache |
 |---|---|---|---|---|---|
-| `request_rate_rps` | TBD | ≥ 0 | TBD | TBD | TBD |
-| `error_rate` | TBD | ≥ 0 | yes (§3.3, §3.4) | TBD | TBD |
-| `latency_p50_ms` | TBD | ≥ 0 | TBD | TBD | TBD |
-| `latency_p99_ms` | TBD | ≥ 0 | yes (§3.3, §3.4) | TBD | TBD |
-| `db_connections_active` | TBD | ≥ 0, whole | TBD | yes (§3.4, §3.5, T7) | TBD |
-| `db_connections_max` | TBD | ≥ 1, whole | TBD | yes (§3.4, §3.5) | TBD |
-| `db_connection_wait_ms` | TBD | ≥ 0 | TBD | yes (§3.4) | TBD |
+| `request_rate_rps` | req/s | ≥ 0 | yes | no | no |
+| `error_rate` | ratio | 0–1 | yes (§3.3, §3.4) | no | no |
+| `latency_p50_ms` | ms | ≥ 0 | yes | no | no |
+| `latency_p99_ms` | ms | ≥ 0 | yes (§3.3, §3.4) | yes (§3.4 "latency up") | no |
+| `db_connections_active` | connections | ≥ 0, whole | no | yes (§3.4, §3.5, T7) | no |
+| `db_connections_max` | connections | ≥ 1, whole | no | yes (§3.4, §3.5) | no |
+| `db_connection_wait_ms` | ms | ≥ 0 | no | yes (§3.4) | no |
 | `db_connection_utilisation` | ratio | 0–1 | no | yes | no |
 | `db_queries_per_s` | queries/s | ≥ 0 | no | yes | no |
-| `cache_hit_ratio` | TBD | ≥ 0 | TBD | TBD | TBD |
-| `cache_connection_errors_per_s` | TBD | ≥ 0 | TBD | TBD | TBD |
-| `cache_fallback_requests_per_s` | req/s | ≥ 0 | yes, only with a `cache` dependency | no | no |
+| `cache_hit_ratio` | ratio | 0–1 | yes† (§3.2) | no | no |
+| `cache_connection_errors_per_s` | errors/s | ≥ 0 | yes† (§3.4) | no | no |
+| `cache_fallback_requests_per_s` | req/s | ≥ 0 | yes† (§3.5, D5) | no | no |
+
+Reasons for the "no" cells (D19): errors and request volume are observed at
+the application services (§3.3); the database's load is `db_queries_per_s`;
+the connection pool belongs to the database; no database p50 is defined; the
+cache service's health is observed through health checks (§3.4), and cache
+metrics are measured by its callers (D21).
 
 **Deferred from the MVP (ADR-013 D8):** `cpu_utilization`, `memory_utilization`.
 
@@ -694,27 +772,52 @@ model enforces them.
 cache `availability` and `latency_ms` metrics (ADR-013 D4); `payment_failure_rate`
 (D13: payment failures use `error_rate`).
 
-**Healthy baseline `healthy-baseline-v2` (ADR-013 D15).** These are **designed
+**Healthy baseline `healthy-baseline-v3` (ADR-013 D23).** These are **designed
 simulation values, not measured production values**. They are synthetic
-assumptions chosen to be internally consistent with the approved topology and
-default edge configuration (§3.2).
+assumptions chosen to be internally consistent with the approved topology, the
+default edge configuration and the cache-path read semantics (§3.2). v3
+replaces `healthy-baseline-v2` (D15).
 
 | Service | Metric | Value | Basis |
 |---|---|---|---|
-| order-service | `error_rate` | 0.002 | unchanged from v1 |
-| | `latency_p99_ms` | 450.0 | new; v1's p95 cannot be converted to p99 |
-| | `cache_fallback_requests_per_s` | 0.0 | v1 `fallback_request_rate`, moved to the caller (D5, E7) |
-| payment-service | `error_rate` | 0.001 | v1 `payment_failure_rate` (D13) |
-| | `latency_p99_ms` | 400.0 | new; 2× = 800 ms stays below the 2000 ms E1 timeout (R5) |
-| inventory-service | `error_rate` | 0.002 | unchanged from v1 |
-| | `latency_p99_ms` | 150.0 | new; 2× = 300 ms stays below the 1000 ms E2 timeout |
-| | `cache_fallback_requests_per_s` | 0.0 | D5 (E6) |
-| database | `db_connections_active` | 35.0 | unchanged from v1 |
-| | `db_connections_max` | 100.0 | implied by v1's 0.35 utilisation at 35 connections |
-| | `db_connection_utilisation` | 0.35 | unchanged; equals 35 / 100 |
-| | `db_connection_wait_ms` | 1.0 | new; near-zero wait at 35% pool use |
-| | `db_queries_per_s` | 163.2 | new; one query per DB request: order 120 + payment 36 (0.30 × 120) + inventory cache misses 7.2 (72 × 0.10) |
-| redis-cache | — | — | no applicable metric (D16) |
+| order-service | `request_rate_rps` | 120.0 | entry point (D23) |
+| | `error_rate` | 0.002 | unchanged from v2 |
+| | `latency_p50_ms` | 120.0 | D23; ≤ p99 (D6) |
+| | `latency_p99_ms` | 450.0 | unchanged from v2 |
+| | `cache_hit_ratio` | 0.70 | E7 default hit ratio (§3.2) |
+| | `cache_connection_errors_per_s` | 0.0 | healthy cache |
+| | `cache_fallback_requests_per_s` | 0.0 | unchanged; a normal miss is not a fallback |
+| payment-service | `request_rate_rps` | 36.0 | 0.30 × 120 (E1) |
+| | `error_rate` | 0.001 | unchanged (D13) |
+| | `latency_p50_ms` | 150.0 | D23; ≤ p99 (D6) |
+| | `latency_p99_ms` | 400.0 | unchanged; 2× = 800 ms stays below the 2000 ms E1 timeout (R5) |
+| | cache metrics | — | not applicable: no `cache` dependency (D5, D21) |
+| inventory-service | `request_rate_rps` | 72.0 | 0.60 × 120 (E2) |
+| | `error_rate` | 0.002 | unchanged from v2 |
+| | `latency_p50_ms` | 40.0 | D23; ≤ p99 (D6) |
+| | `latency_p99_ms` | 150.0 | unchanged; 2× = 300 ms stays below the 1000 ms E2 timeout |
+| | `cache_hit_ratio` | 0.90 | E6 default hit ratio (§3.2) |
+| | `cache_connection_errors_per_s` | 0.0 | healthy cache |
+| | `cache_fallback_requests_per_s` | 0.0 | unchanged |
+| database | `latency_p99_ms` | 20.0 | D23; 2× = 40 ms, far below the 500 ms acquire timeout |
+| | `latency_p50_ms` | — | not applicable to `database` (D19) |
+| | `db_connections_active` | 35.0 | unchanged |
+| | `db_connections_max` | 100.0 | unchanged |
+| | `db_connection_utilisation` | 0.35 | unchanged; equals 35 / 100. No documented relationship ties it to query rate |
+| | `db_connection_wait_ms` | 1.0 | unchanged; no documented relationship ties it to query rate |
+| | `db_queries_per_s` | **248.88** | **corrected by D22**: order 134.4 + payment 36 + inventory 78.48 (§3.2 cache-path reads) |
+| redis-cache | — | — | no applicable metric (D16, D21) |
+
+**Superseded: `healthy-baseline-v2` (D15, 2026-12-04).** v2 had the same values
+for the metrics it covered, except `db_queries_per_s = 163.2`, derived as
+"order 120 + payment 36 + inventory cache misses 7.2 (72 × 0.10)". That
+derivation was inconsistent: it counted all order requests at the database
+while ignoring order's cache misses, it counted only cache misses for
+inventory although E5's request share is 1.00, and it applied the 10 % miss
+rate to all 72 inventory requests although only 90 % use the cache (E6 share
+0.90). D22 corrects it to 248.88. v2 also lacked the metrics made applicable by
+D19 (request rates, p50, cache hit ratio and cache connection errors on
+callers, database p99).
 
 ### 5.7 HealthCheckResult (evidence, new — Q3)
 
@@ -854,7 +957,7 @@ correct as new hidden types are added.
 | # | Test | Catches |
 |---|---|---|
 | T1 | **Import-boundary test**: parse every module in `diagnostics/`, `investigation/`, `remediation/`, `evidence/`, `domain/` with stdlib `ast` and fail on any import of `sentinelops.simulation` or `sentinelops.evaluation` (and on the §2.2 table in general). No extra dependency is needed. | A developer importing ground truth into the investigator |
-| T2 | **Schema test**: tool output models and domain evidence JSON schemas contain none of the label field names (`scenario_id`, `seed`, `expected_outcome`, `component_roles`, `evidence_roles`, `role`). | Labels leaking through a tool response shape |
+| T2 | **Schema test** (contract: ADR-013 D25): tool output models and domain evidence JSON schemas contain none of the label field names (`scenario_id`, `seed`, `expected_outcome`, `component_roles`, `evidence_roles`, `role`, `fault_category`, `root_cause`, `ground_truth`, `resolved_config`, `propagation`, `causal_chain`) and none of the label enum values (every fault category; the component and evidence role values; `diagnose`, `abstain`). Schemas are inspected recursively; matching is exact, never by substring; every covered model forbids extra fields; every `Evidence` subclass must be covered. Tool output models join the test when the diagnostic tools exist. | Labels leaking through a tool response shape |
 | T3 | **Serialized data leak test**: for every scenario, serialize the sealed store and assert it contains no `scenario_id`, no root-cause category string and no evidence-role value. | Labels leaking through generated *content*, e.g. a log template that says "redis_outage" |
 | T4 | **Signature test**: inspecting type hints of every tool and investigator entry point, all parameter types are in the allow-list. None is `GroundTruth`, `SimulationOutput` or `Any`. | Entry point *declared* to accept hidden data |
 
@@ -945,4 +1048,4 @@ job, not the models'. The test that canonical serialization turns `-0.0` into
 | R11 | **Reject-don't-clamp (§3.5)** means a badly tuned protected scenario fails to generate rather than producing data. | Intended: it surfaces bad configuration loudly. The error message reports the computed peak utilisation so the author can retune. | No, but noted for review |
 | R12 | `db_connection_utilisation` duplicates information in `active / max`. | Kept deliberately (R1 requires independent recording), with a consistency check (1e-9 tolerance) so the two can't drift. | No |
 | R13 | T9 canary test and the trace model can only fully run once the investigator exists. | Rules-engine version is in the rules milestone; the agent version (with a stubbed model, no Ollama needed) is in the investigator milestone. | No |
-| R14 | Metric code diverged from §5.6 until ADR-013 step M4. **Mostly resolved by M4 (2026-12-04).** Remaining: TBD applicability, units and upper bounds (Q-M1, Q-M3) and "normal bounds" (Q-M7). The unused simulation registry, loader and JSON copies are still in the tree until M6. | Finish M5 (metadata) and M6 (retirement) before the sealed `EvidenceStore` and canonical serialization (§6.3, §6.5), so any rename or metadata change needs no `schema_version` bump. | Yes: ADR-013 Q-M1, Q-M3, Q-M7 |
+| R14 | Metric code diverged from §5.6 until ADR-013 step M4. **Mostly resolved by M4 (2026-12-04).** Applicability, units and upper bounds were decided on 2026-12-05 (D19–D21, Q-M1 and Q-M3 resolved) and implemented in M5 the same day. Remaining: "normal bounds" (Q-M7, deferred by D24). The unused simulation registry, loader and JSON copies are still in the tree until M6. | Finish M5 (metadata) and M6 (retirement) before the sealed `EvidenceStore` and canonical serialization (§6.3, §6.5), so any rename or metadata change needs no `schema_version` bump. | Yes: ADR-013 Q-M7 (deferred to evidence validation) |
