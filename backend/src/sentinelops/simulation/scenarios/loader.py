@@ -1,3 +1,4 @@
+import json
 from pathlib import Path
 
 from pydantic import ValidationError
@@ -11,6 +12,40 @@ from sentinelops.simulation.scenarios.registry import (
 
 class ScenarioFixtureError(Exception):
     """Raised when a scenario fixture cannot be loaded."""
+
+
+class DuplicateJsonKeyError(ValueError):
+    """Raised when a JSON object in a scenario fixture repeats a key."""
+
+
+class _Pairs(list):
+    """A JSON object's key/value pairs, kept in order, duplicates included."""
+
+
+def _reject_duplicate_keys(node: object, path: str = "$") -> None:
+    """Fail on the first repeated key, depth first, naming its JSON path."""
+
+    if isinstance(node, _Pairs):
+        seen: set[str] = set()
+        for key, value in node:
+            if key in seen:
+                raise DuplicateJsonKeyError(f"duplicate key '{key}' at {path}")
+            seen.add(key)
+            _reject_duplicate_keys(value, f"{path}.{key}")
+    elif isinstance(node, list):
+        for index, item in enumerate(node):
+            _reject_duplicate_keys(item, f"{path}[{index}]")
+
+
+def check_no_duplicate_keys(raw_json: str) -> None:
+    """Reject a JSON document in which any object, at any depth, repeats a key.
+
+    Standard JSON parsers, including Pydantic's, silently keep the last
+    duplicate. A scenario file must never override a value that way.
+    Malformed JSON raises ``json.JSONDecodeError``.
+    """
+
+    _reject_duplicate_keys(json.loads(raw_json, object_pairs_hook=_Pairs))
 
 
 def load_scenarios(
@@ -38,10 +73,17 @@ def load_scenarios(
     for fixture_path in fixture_paths:
         try:
             raw_json = fixture_path.read_text(encoding="utf-8")
+            check_no_duplicate_keys(raw_json)
             scenario = ScenarioDefinition.model_validate_json(raw_json)
             scenarios.append(scenario)
 
-        except (OSError, UnicodeDecodeError, ValidationError) as exc:
+        except (
+            OSError,
+            UnicodeDecodeError,
+            json.JSONDecodeError,
+            DuplicateJsonKeyError,
+            ValidationError,
+        ) as exc:
             raise ScenarioFixtureError(
                 f"Failed to load scenario fixture '{fixture_path}': {exc}"
             ) from exc

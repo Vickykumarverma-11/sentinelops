@@ -8,6 +8,10 @@ _EVIDENCE_ID_PATTERN = re.compile(r"^INC-[0-9A-F]{6}-(?:LOG|MET|HC)-[0-9]{4}$")
 
 _INCIDENT_ID_PATTERN = re.compile(r"^INC-[0-9A-F]{6}$")
 
+# Evidence IDs end in a 4-digit sequence number (DOMAIN_MODEL.md §5.5–5.7), so
+# one incident can hold at most 9,999 evidence items of each type.
+MAX_EVIDENCE_SEQUENCE = 9999
+
 # DOMAIN_MODEL.md §5.1
 SERVICE_ID_PATTERN = r"^[a-z][a-z0-9-]{1,39}$"
 

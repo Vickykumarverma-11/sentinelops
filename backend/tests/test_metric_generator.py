@@ -16,7 +16,7 @@ from pydantic import ValidationError
 
 from sentinelops.domain.enums import ServiceKind
 from sentinelops.domain.errors import MissingApplicableMetricsError, UnexpectedMetricsError
-from sentinelops.domain.identifiers import generate_incident_id
+from sentinelops.domain.identifiers import MAX_EVIDENCE_SEQUENCE, generate_incident_id
 from sentinelops.domain.metric_name import MetricName
 from sentinelops.domain.metric_snapshot import MetricSnapshot
 from sentinelops.domain.service import Service
@@ -29,7 +29,6 @@ from sentinelops.simulation.metrics.baseline import DEFAULT_HEALTHY_BASELINE, He
 from sentinelops.simulation.metrics.effects import MetricEffect, OverlappingMetricEffectsError
 from sentinelops.simulation.metrics.generator import (
     DEFAULT_SAMPLING_INTERVAL,
-    MAX_EVIDENCE_SEQUENCE,
     EffectOutsideWindowError,
     EvidenceIdExhaustedError,
     InvalidSamplingIntervalError,

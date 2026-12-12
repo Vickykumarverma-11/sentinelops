@@ -1,0 +1,19 @@
+{
+  "scenario_id": "redis-outage-protected-fallback-01",
+  "name": "Redis Outage With Protected Fallback",
+  "description": "A full redis-cache outage. Callers fall back to the database, which takes extra load but stays below its configured connection utilisation ceiling.",
+  "seed": 1042,
+  "severity": "sev3",
+  "reported_service_id": "order-service",
+  "window_start": "2026-12-03T10:00:00Z",
+  "window_end": "2026-12-03T12:00:00Z",
+  "fault_category": "redis_outage",
+  "fallback_protection": {
+    "enabled": true,
+    "db_connection_utilisation_ceiling": 0.85
+  },
+  "fault": {
+    "start_at": "2026-12-03T10:30:00Z",
+    "failing_fraction": 1.0
+  }
+}

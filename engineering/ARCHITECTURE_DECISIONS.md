@@ -22,7 +22,9 @@ Planned investigator: [`docs/architecture/AI_INVESTIGATOR.md`](../docs/architect
 | 010 | HealthCheckResult evidence type | **Accepted** (review Q3) · field design Proposed |
 | 011 | Investigation outcome separate from root cause; validation rejection | **Accepted** (requirement + R2) |
 | 012 | LangGraph AI investigator architecture (planned) | Single-agent direction **Accepted** (2026-12-02) · MVP workflow defaults **Accepted** (2026-12-03) · detailed design Proposed · implementation not started |
-| 013 | Metric contract reconciliation | D1–D9 **Accepted** (2026-12-04) · D10–D18 (Q-M2–Q-M6, Q-M8, issues A–D) **Accepted** (2026-12-04) · D19–D25 (Q-M1, rest of Q-M3, D15 correction, baseline v3, Q-M7 deferral, T2) **Accepted** (2026-12-05) · Q-M7 deferred · M1–M6 implemented · M7 planned |
+| 013 | Metric contract reconciliation | D1–D9 **Accepted** (2026-12-04) · D10–D18 (Q-M2–Q-M6, Q-M8, issues A–D) **Accepted** (2026-12-04) · D19–D25 (Q-M1, rest of Q-M3, D15 correction, baseline v3, Q-M7 deferral, T2) **Accepted** (2026-12-05) · Q-M7 deferred · D26–D31 (M7 scope) **Accepted** (2026-12-05) · G1–G7 (M7 Stage 3) **Accepted** (2026-12-05) · M1–M6 implemented · M7 complete (2026-12-06; T7.3 deferred under D31) |
+| 014 | Redis outage log planning; observable/hidden run boundary (M8.2) | **Accepted** (2026-12-12) · implemented, not committed |
+| 015 | Health-check evidence for the redis outage; `service_id` clarification; partial outages deferred (M8.3) | **Accepted** (2026-12-12) · implemented, not committed |
 
 ---
 
@@ -137,6 +139,13 @@ Planned investigator: [`docs/architecture/AI_INVESTIGATOR.md`](../docs/architect
   - Test T7: Redis failure raises DB load above baseline, utilisation stays
     ≤ ceiling and < 1.0, there are no `PoolTimeoutError`s, DB readiness is never
     unhealthy, and a breaching config raises.
+    - *Status (2026-12-06, ADR-013 M7):* T7.1, T7.2 and T7.4–T7.6 are
+      implemented. T7.3 (no `PoolTimeoutError`s, readiness never unhealthy) is
+      deferred under ADR-013 D31, pending log and health-check generation.
+    - *Clarification (2026-12-12, M8.3):* the health-check generation T7.3
+      needed for the protected redis run was completed in M8.3 (ADR-015); the
+      log half was completed in M8.2 (ADR-014). The deferred status above is
+      kept as the 2026-12-06 record.
   - Full cascading failure (`redis_outage_cascade`) is deferred to a separately
     labelled future scenario with an explicit causal chain in ground truth.
 - **Alternatives considered:**
@@ -361,7 +370,7 @@ Planned investigator: [`docs/architecture/AI_INVESTIGATOR.md`](../docs/architect
   | Decisions D19–D25 (answers to Q-M1 and the rest of Q-M3, D15 correction, baseline v3, Q-M7 deferral, T2 contract) | **Accepted** (2026-12-05, developer approval before M5) |
   | Applicability entries | All decided by D19 (2026-12-05); no cell is TBD. `Applicability.TBD` remains available for future metrics. |
   | Open questions | Q-M1 to Q-M6 and Q-M8 **resolved**. Q-M7 **deferred** to the evidence-validation milestone (D24). |
-  | Migration | M1–M3 done (commits `7a239b6`, `e360a1a`, `cc76943`). M4 done 2026-12-04 (commit `7cf9c7e`, rescoped by D17). M5 implemented 2026-12-05 (D19–D23, D25). M6 done 2026-12-05 (legacy metric definitions retired). M7 planned. |
+  | Migration | M1–M3 done (commits `7a239b6`, `e360a1a`, `cc76943`). M4 done 2026-12-04 (commit `7cf9c7e`, rescoped by D17). M5 implemented 2026-12-05 (D19–D23, D25). M6 done 2026-12-05 (legacy metric definitions retired). M7 complete 2026-12-06 (D26–D31, G1–G7; Stages 2, 3 and 4 done; T7.3 deferred under D31). |
 
 - **Context:**
   - The metric code was built in `sentinelops.simulation.metrics`: commit `235a602` plus uncommitted work from 2026-12-03/04.
@@ -528,6 +537,63 @@ Planned investigator: [`docs/architecture/AI_INVESTIGATOR.md`](../docs/architect
       - Self-tests use deliberately leaky models to prove the checker detects each case.
     - **Limits:** T2 checks schema *shape* only. Free-form content (`LogEvent.message`, `LogEvent.attributes` values, `HealthCheckResult.detail`) needs the content tests T3 and T9 in a later milestone. `InvestigationResult.root_cause` is investigator output, not tool output, and is outside T2.
 
+- **Decision (Accepted 2026-12-05, M7 scope).** Developer approval of the M7 Stage 1 proposal (A1–A12).
+  - **D26 — Query-to-connections model (A1).**
+    - **Model:** Little's law. Each database query holds one pool connection for the same average time W, so active connections = query rate × W.
+    - **W:** derived from the healthy baseline (35 / 248.88 s), not a new constant.
+    - **Outage formula:** active = baseline active + `ceil(added queries/s × W)`, and utilisation = active / max.
+    - **Status:** implemented in M7 Stage 3 (2026-12-05), in `simulation/propagation.py` (see G1–G7 below).
+  - **D27 — Configuration fields and edge IDs (A2, A3).**
+    - **Optional scenario fields:** `baseline_profile`, `edges` (keyed by edge ID E1–E7), `resources`, `fallback_protection` and `fault`.
+    - **Profile:** omitted values come from `propagation-profile-v1`, the DOMAIN_MODEL §3.2 edge defaults plus `db_connections_max` 100.
+    - **Edge endpoints:** the profile fixes the mapping from edge ID to caller, callee and kind.
+    - **Not the healthy baseline:** this profile is separate from `healthy-baseline-v3`, which holds metric values.
+  - **D28 — Hidden-record models (A4).**
+    - **Added in M7:** `ResolvedScenarioConfig` and `PropagationRecord`.
+    - **Deferred:** the full `GroundTruth` (roles, root cause, expected outcome) waits for evidence generation and the sealed store.
+  - **D29 — Protected redis fallback scenario (A5).**
+    - **Identity:** `redis-outage-protected-fallback-01`, seed 1042.
+    - **Timing:** 2-hour window; the fault starts 30 minutes after `window_start` and lasts to the window end.
+    - **Size and protection:** failing fraction 1.0, ceiling 0.85.
+    - **Where 0.85 lives:** only in that fixture.
+  - **D30 — Outage metric semantics (A6, A7).**
+    - **Cache connection errors:** `cache_connection_errors_per_s` counts failed cache attempts.
+    - **Wait time:** `db_connection_wait_ms` stays at its baseline (1 ms) below the configured ceiling. This is an explicit simulation assumption.
+  - **D31 — Scope limits (A8–A12).**
+    - **Fallback protection** applies only to `redis_outage`.
+    - **Deferred:**
+      - DB p99 and caller latency effects during the outage (no approved values);
+      - T7.3 together with log and health-check generation;
+      - health thresholds;
+      - healthy ranges (D24).
+    - **Existing fixture:** the database-exhaustion fixture is unchanged.
+    - **Cascade:** `redis_outage_cascade` stays deferred.
+  - **Stage 2 implementation note (2026-12-05).**
+    - **Built:** the schema and resolver in `simulation/scenarios/config.py` and `resolver.py`, and `PropagationRecord` in `simulation/ground_truth.py`.
+    - **A fault is optional for `redis_outage` at this stage.** Requiring one would reject the existing registry tests' scenarios, and the requirement was not part of A1–A12. Whether generation requires a fault is decided in the propagation stage.
+  - **Stage 2 review corrections (2026-12-05).**
+    - **Duplicate keys:** the scenario loader rejects duplicate JSON keys at any depth, naming the file, key and JSON path. Standard parsers keep the last duplicate silently.
+    - **Single edge definition:** `APPROVED_EDGE_ENDPOINTS` in `simulation/scenarios/config.py` is the only production definition of which caller, callee and kind each of E1–E7 means. The profile is built from it.
+    - **Direct construction:** a directly built `ResolvedScenarioConfig` is checked against `APPROVED_EDGE_ENDPOINTS`. It also requires a known profile name and enforces the 6-hour window limit.
+
+- **Decision (Accepted 2026-12-05, M7 Stage 3: G1–G7).** Developer approval with clarifications. Implemented in `simulation/propagation.py`.
+  - **G1 — Fallback and added load per cache edge.** With caller request rate `r`, request share `s`, baseline hit ratio `h` and failing fraction `f`:
+    - `fallback_requests_per_s = r × s × f`;
+    - `added_db_queries_per_s = fallback_requests_per_s × h` (only lost hits are new database reads; a miss already read the database, D22).
+    - Full outage: E7 fallback 48.0, added 33.6; E6 fallback 64.8, added 58.32; total +91.92, so 340.8 queries/s.
+  - **G2 — Observed hit ratio.** `cache_hit_ratio = (1 − f) × h`, with all attempted cache reads as the denominator.
+  - **G3 — Fault to the window end.** When `fault.end_at` equals `window_end`, the effects use `end_at = None`, so the generator's inclusive final sample at `window_end` stays in the fault state. A half-open `[start, window_end)` would revert it to baseline; verified against the generator.
+  - **G4 — Fault required.** A `redis_outage` without fault parameters is rejected at propagation time (`ScenarioConfigurationError`). Scenario files may still omit it.
+  - **G5 — Baseline must match the configuration.** Request rates along E1/E2, caller hit ratios, zero healthy fallback and cache-error rates, `db_connections_max` and the D22 query total are checked exactly. A mismatch is rejected. Scenario-specific healthy baselines are not supported in this stage.
+  - **G6 — Pool limit.** Peak active connections ≥ resolved `db_connections_max` is rejected, including exactly 100 % utilisation, whether or not fallback protection is enabled. That case is the deferred cascade.
+  - **G7 — Exact arithmetic.** Propagation uses `Fraction`; inputs enter through their shortest decimal `repr`, and values become `float` only when the output models are built.
+  - **Also applied (D26, D30, D31):** Little's law with `W = 35 / 248.88 s` gives `ceil(91.92 × W) = 13` added connections (48 active, utilisation 0.48 ≤ 0.85); `cache_connection_errors_per_s` equals the fallback rate (failed attempts); wait time, latency, request and error rates are unchanged.
+  - **Implementation choices made without a separate decision (for review):**
+    - Propagation for categories other than `redis_outage` raises `ScenarioConfigurationError`; it is not defined yet.
+    - A caller with more than one cache or database edge is rejected as unsupported; the approved topology has one of each per caller.
+    - A caller with a cache edge but no database edge to fall back to is rejected (`ScenarioConfigurationError`), because the §3.3 soft-edge fallback needs a database edge. The approved topology has no such caller. *(Recorded 2026-12-06 after the Stage 3 close-out audit; present in the Stage 3 code but missing from this list.)*
+    - The protected fixture uses severity `sev3` and `reported_service_id` `order-service`; D29 does not fix these.
+
 - **Name mapping (current implementation → contract).** No code is changed by this ADR; renames happen in M4.
 
   | Current (service) | Contract | Basis |
@@ -587,7 +653,7 @@ Planned investigator: [`docs/architecture/AI_INVESTIGATOR.md`](../docs/architect
   | M4 | *Rescoped by D17 (2026-12-04).* Migrate `MetricSnapshot` to `values: Mapping[MetricName, float]` with the snapshot-only rules (non-empty, D6, D11, D12, D14). Add registry metadata for D11 and D14. Add the topology-aware validator in `evidence/validation.py`: applicability by kind for documented cells, the D5 condition, completeness and unexpected metrics (D10). Migrate the generator, baseline (D15, D16), effects and tests in the same step (D18). |
   | M5 | *Rescoped by D17; scope fixed by D19–D25 (2026-12-05).* Implement D19–D21 in the registry (applicability, units, upper bounds), `healthy-baseline-v3` with the D22 query-rate correction (D23), and the T2 schema leakage test (D25). Applying the decided applicability is a registry data change, not new validation logic. The Q-M7 healthy-range approach is **not** part of M5: D24 defers it to the evidence-validation milestone. *Implemented 2026-12-05:* registry data in `domain/metric_registry.py`, `healthy-baseline-v3` in `simulation/metrics/baseline.py`, T2 in `tests/test_schema_label_leakage.py`; generator fingerprint re-recorded in TEST_RESULTS. |
   | M6 | Retire both `metric_definitions.json` copies, the JSON loader, and the simulation `MetricRegistry` / `MetricDefinition`. Remove the duplicate package `scenario.json` (D9). *Done 2026-12-05:* deleted `simulation/metrics/definitions.py`, `registry.py`, `loader.py`, both `metric_definitions.json` copies, the package `scenario.json` and the 3 legacy test files (66 tests). Added 16 retirement guard tests. No production caller needed migrating. The active metric contract is `domain/metric_name.py`, `domain/metric_registry.py`, `domain/metric_snapshot.py` and the topology-aware validation in `evidence/validation.py`. Generator fingerprint unchanged. |
-  | M7 | Scenario-specific fault parameters. |
+  | M7 | Scenario-specific fault parameters. *Scope fixed by D26–D31 (2026-12-05).* **Stage 2** implemented 2026-12-05: configuration schema, `propagation-profile-v1`, resolver, `PropagationRecord`, plus the review corrections (duplicate JSON keys rejected; `ResolvedScenarioConfig` checks profile name, E1–E7 endpoints and the 6-hour window). **Stage 3** implemented 2026-12-05 (G1–G7): `simulation/propagation.py` (redis outage only) and the `redis-outage-protected-fallback-01` fixture. Verified in the read-only close-out audit (2026-12-06): 1585 tests passing. **Stage 4** implemented 2026-12-06: T7.1, T7.2 and T7.4–T7.6 as test-only acceptance tests (`tests/test_protected_fallback_t7.py`), 1605 tests passing. **M7 is complete** with T7.3 explicitly deferred under D31. Follow-up outside M7: extend the T5 static determinism scan to `propagation.py` and the rest of `simulation/`. Still deferred: T7.3, latency effects, logs, health checks, full `GroundTruth`, `SimulationOutput`, the cascade. |
 
 - **Alternatives considered:**
   - **Hybrid registry, "Option B":** the contract in `domain/`, the data in simulation JSON. Rejected: diagnostics could not see units, bounds or applicability without importing `simulation`, and there would be two sources of truth.
@@ -601,7 +667,7 @@ Planned investigator: [`docs/architecture/AI_INVESTIGATOR.md`](../docs/architect
   - The MET evidence ID format and the per-incident sequence are unaffected.
   - Test T7 and the §3.3 p99 health classification become expressible.
   - The renames must land **before** the sealed `EvidenceStore` and canonical serialization (§6.3, §6.5). Otherwise each rename would need a `schema_version` bump and would change fingerprints.
-  - Until M4, DOMAIN_MODEL §5.6 describes the approved contract, **not** the code (risk R14).
+  - Until M4, DOMAIN_MODEL §5.6 describes the approved contract, **not** the code (risk R14). *(2026-12-06)* R14 is resolved by M4–M6; only Q-M7 healthy ranges remain, deferred by D24 to evidence validation.
   - D16 means `redis-cache` has no metric evidence until Q-M1 documents a cache metric. Redis liveness remains observable through `HealthCheckResult` (§3.4).
   - The generator's output changes intentionally in M4 (names, values, no `redis-cache` snapshots). Its fingerprint is re-recorded in TEST_RESULTS.
   - *(2026-12-05)* D19 and D21 confirm that `redis-cache` has no metric evidence: cache metrics are measured by its callers. A diagnosis of `redis_outage @ redis-cache` will cite caller snapshots; the evidence validator must allow that.
@@ -626,3 +692,184 @@ ScenarioRegistry provides register_many() to validate an entire batch, detect du
 - Public scenario metadata is loaded separately from hidden GroundTruth.
 - The fixture loader does not seal the registry.
 - Atomicity covers validation and duplicate failures in the current single-process registry; it is not a concurrency or database transaction guarantee.
+
+## ADR-014: Redis outage log planning and the observable/hidden run boundary (M8.2)
+
+- **Status:** **Accepted** (2026-12-12, developer approval of the M8.2
+  pre-implementation review). Implemented the same day; not yet committed.
+- **Context:** M8.1 gave a generic `generate_log_events`, but nothing produced
+  scenario log specs, and T7 ran its pipeline in test code only. DOMAIN_MODEL
+  §3.3 describes cache-caller logs ("WARNING `CacheUnavailableError` with
+  `fallback=database`; after the first N occurrences a periodic summary").
+  The fixture produces 349,920 inventory and 259,200 order fallback occurrences
+  in 90 minutes, far beyond the 9,999 LOG ID budget, so logs must aggregate
+  without losing the count, and a run must hand investigator-facing code its
+  evidence without its hidden configuration.
+- **Decisions:**
+  - **L4 (observable inputs only).** `plan_cache_outage_logs` receives the
+    metric effects, the healthy baseline, the topology, a `LogProfile` and the
+    sampling interval. It never receives the scenario, the fault, the failing
+    fraction or the `PropagationRecord`. The failing fraction is applied once,
+    in propagation; occurrence rates are `Fraction(repr(effect.value))`.
+  - **Accounting.** `N(t) = ceil(v·(t − s))` occurrences in `[s, t)`;
+    occurrence `k` at `s + floor((k − 1)/v)` (µs); half-open summary intervals
+    anchored at `window_start`; the first `min(N_first, N(e))` occurrences are
+    individual, each summary reports the interval count minus the individuals
+    inside it; zero-remainder summaries are omitted; ordinals never reset.
+    Individuals plus summaries equal `N(e)` exactly.
+  - **Decision 7–8: `log-profile-v1`, N = 10, no scenario override.** N lives in
+    the named profile (with 300 s summary and background intervals, required to
+    be multiples of the sampling interval). **Documented deviation** from
+    DOMAIN_MODEL §3.3 ("N is a scenario parameter"): there is no
+    `ScenarioDefinition` override in M8.2; the profile used is recorded on the
+    hidden side of the run.
+  - **Decisions 1–3: background summaries.** One INFO "Periodic request
+    summary" per application service per background interval with aggregate
+    `requests` (from `request_rate_rps`) and `errors` (from
+    `request_rate_rps × error_rate`) counts. No individual background error
+    events, and no invented error type, message or trace ID for baseline
+    errors: the baseline says how many requests fail, not how or why.
+  - **Trace identity.** `RequestIdentity(incident, origin, target, ordinal)`;
+    `trace_id = sha256("sentinelops-trace-v1" ␟ fields…)[:32]` with U+001F as
+    separator. Summaries carry no trace ID. Duplicates are rejected.
+  - **Decisions 10–13: reject, never clamp.** The planner rejects
+    `request_rate_rps` and `error_rate` effects; more than one fallback (or
+    cache-error) effect for the same service and metric; a cache-error effect
+    that differs from its fallback effect in value, start or end; a non-zero
+    baseline fallback; effects outside the window; occurrence rates above
+    1,000,000/s; and any run needing more than 9,999 LOG IDs (checked before
+    any spec is built). Background intervals with more errors than requests are
+    rejected.
+  - **Decision 4: `ObservableEvidence`** is a frozen Pydantic model in
+    `evidence/bundle.py` with domain types only (incident, window, metric
+    snapshots, log events), validating ownership, window, ID uniqueness and
+    strict ID order. It joins the T2 schema test.
+  - **Decision 5: `SimulationRun`** is a plain, final `__slots__` class
+    (not a dataclass, NamedTuple or Pydantic model, all of which Pydantic can
+    serialise). Properties: `observable` and the hidden `resolved_config`,
+    `propagation`, `log_profile`. It cannot be set, deleted, re-initialised,
+    subclassed, pickled or copied; Pydantic cannot build a schema for it, and
+    `json`, `dataclasses.asdict` and `vars` refuse it.
+  - **Decision 6:** `simulation.run` joins `simulation.ground_truth` as
+    forbidden to `api` (T1).
+  - **Decision 9:** `run_cache_outage` validates the topology against the
+    approved edge endpoints and kinds (and the matching service set) only.
+    Criticality validation is **deferred**: no production module defines the
+    approved criticality.
+  - **L12:** no database or redis log lines; **L11:** no `PoolTimeoutError`
+    in a protected run (the log half of T7.3).
+- **Consequences:**
+  - The fixture run produces 128 LOG events: 20 individual, 36 fault
+    summaries, 72 background summaries; no recovery line, since the fault lasts
+    to the window end.
+  - Metric snapshots and the recorded MET and propagation fingerprints are
+    unchanged; the run's metrics equal a direct `generate_metric_snapshots`
+    call with the run's incident ID (`INC-AB4B24`).
+  - **Limitation:** no caller/callee log pair exists in the redis outage
+    (redis is down, the database does not log), so cross-service trace
+    correlation is tested at unit level only, not end to end.
+  - `SimulationRun` and `ObservableEvidence` are interim: the sealed
+    `EvidenceStore`, canonical fingerprint, `GroundTruth` labels and
+    `SimulationOutput` (§6.1, §6.3) are still to come. `object.__setattr__` on
+    the slot is not prevented by Python; the existing mutation-safety scan
+    forbids it in project code.
+
+## ADR-015: Health-check evidence for the redis outage (M8.3)
+
+- **Status:** **Accepted** (2026-12-12, developer approval of the M8.3 design
+  review, including domain decisions A and B). Implemented the same day; not
+  yet committed.
+- **Context:** after M8.2 the run produced metrics and logs but no health
+  checks. redis-cache has no metric evidence (D16, D21), so its §3.4
+  root-cause signal ("redis liveness `unhealthy`") could not be observed, and
+  the readiness half of T7.3 could not be tested. `HealthCheckResult` and
+  `validate_health_check_topology` already existed (ADR-010).
+- **Decision A — `service_id` (domain clarification).** For liveness and
+  readiness, `service_id` is the service being observed; the probe that
+  observes it is external and not modelled. For dependency, `service_id` is
+  the caller that performs the check (DOMAIN_MODEL §5.7). No monitoring
+  service, no reporter field; `HealthCheckResult` and its validator are
+  unchanged.
+- **Decision B — partial outages.** Health planning for a partial cache outage
+  is rejected (`HealthPlanningError`), and so is `run_cache_outage`. A partial
+  outage is recognised from observable data: ADR-013 G2 makes the caller's
+  observed `cache_hit_ratio` equal `(1 − f) × h`, where `h` is its baseline hit
+  ratio. **Provided `h > 0`**, that is 0 exactly when `f = 1`, so a non-zero
+  observed hit ratio means a partial outage. When `h = 0` the observed hit
+  ratio is 0 for every `f` and full and partial outages are indistinguishable;
+  such a cache caller is rejected (audit correction below). No `degraded`
+  semantics are invented; partial-outage health is **deferred**.
+- **Other decisions:**
+  - **Cadence:** one round at every metric sampling time (`sampling_timestamps`,
+    300 s, `window_end` included when it is on the grid); effect activity uses
+    the metric generator's half-open rule (`MetricEffect.is_active_at`). The
+    fixture has 25 rounds: 10:00–10:25 before the outage, 10:30–12:00 during it.
+  - **Coverage:** liveness and readiness for all five services; one dependency
+    check per approved edge E1–E7 from its application caller; 17 per round.
+    `database` and `redis-cache` never perform dependency checks.
+  - **Full-outage matrix:** redis-cache liveness and readiness `unhealthy`;
+    order → redis and inventory → redis `unhealthy`; all other checks
+    `healthy`. Redis readiness is emitted (a process that is down cannot serve)
+    rather than omitted, so coverage never has gaps that would themselves be a
+    signal.
+  - **Database readiness** is derived at each sampling time from observable
+    `db_connection_utilisation` (the active effect, else the baseline):
+    `unhealthy` exactly when ≥ 1.0 (`active == max`, §3.4). It is never
+    hard-coded, so T7.3 is a real test; G6 guarantees it stays `healthy` in a
+    protected redis run.
+  - Failed dependency checks are `unhealthy`, not `unknown` (§3.3: connection
+    refused, not "couldn't observe").
+  - **No invented values:** `response_time_ms` and `detail` are always `None`.
+    Caller health classification and latency effects stay deferred (D31).
+  - **Boundary:** the planner takes observable inputs only (incident ID,
+    window, topology, healthy baseline, metric effects, sampling interval) and
+    imports no scenario, propagation, ground-truth, resolver or run module. The
+    generic generator reuses `HealthCheckResult`'s field types and its
+    cross-field validator, checks every result with
+    `validate_health_check_topology`, rejects duplicate checks (same time,
+    service, type and target), orders by that identity and assigns
+    `HC-0001`… within the 9,999 budget.
+  - **`ObservableEvidence`** gains a required `health_checks` tuple, validated
+    like the others, with one evidence ID set shared by MET, LOG and HC.
+- **Consequences:**
+  - The fixture run has 425 health checks (`HC-0001`–`HC-0425`): 76
+    `unhealthy` (19 outage rounds × 4) and 349 `healthy`. **T7.3 is complete.**
+  - Metric snapshots, the 128 log events and the three recorded fingerprints
+    are unchanged; the bundle without `health_checks` still has the M8.2
+    digest `2807a48c…`. The full bundle digest is now `ff934320…`.
+  - `run_cache_outage` now rejects partial outages that M8.2 accepted.
+  - **Remaining M8.2 audit follow-ups (unchanged by M8.3):** the
+    mutation-safety scan misses descriptor `__set__` and `super(…).__setattr__`
+    bypasses (and the `run.py` docstring and ADR-014 overstate it);
+    `SimulationRun.__getstate__()` returns all hidden values at once; the
+    leakage-label pin test does not compare the full set; the API denylist does
+    not cover `simulation.propagation` or `simulation.scenarios.resolver`; minor
+    documentation inaccuracies (the "2,000 ordinals" claim).
+  - Still deferred: partial-outage health, `degraded`/`unknown` generation,
+    response times, caller health classification, other categories,
+    `GroundTruth`, `SimulationOutput`, the sealed store, criticality
+    validation.
+- **Audit corrections (2026-12-12, after the independent M8.3 audit; M8.3
+  remains pending formal approval):**
+  - **Zero baseline hit ratio rejected.** The audit reproduced a bypass: with
+    `baseline_cache_hit_ratio = 0.0` on E6/E7 (allowed by the configuration
+    schema) and a G5-consistent baseline, a 50 % outage showed observed hit
+    ratio 0 and was reported as a full outage (redis liveness `unhealthy`).
+    The planner now rejects any affected cache caller whose baseline
+    `cache_hit_ratio` is exactly 0 (or missing), for every failing fraction,
+    since the observable data cannot tell full from partial. The propagation
+    formula and the fixture are unchanged.
+  - **Exhausted database rejected.** The redis planner rejects any database
+    `db_connection_utilisation` ≥ 1.0, in an effect (even one active only
+    between sampling times) or the baseline. An exhausted pool is the
+    `database_connection_exhaustion` signature (DOMAIN_MODEL §3.4), where
+    callers' dependency checks on the database are also `unhealthy`; the redis
+    matrix keeps them `healthy`, so emitting readiness `unhealthy` would
+    produce a combination the domain says does not occur. A protected redis run
+    cannot reach it: propagation rejects a peak at the pool limit (ADR-013 G6)
+    or above the configured ceiling (DOMAIN_MODEL §3.5). The exhaustion rule is
+    kept as the separately tested function `database_readiness`, which the
+    planner still calls at every sampling time (never hard-coded).
+  - **Documentation:** the planner docstring and decision B now state the
+    `h > 0` precondition, and cite G2 in ADR-013 (not DOMAIN_MODEL §3.2).
+    ADR-004's T7 status gained a dated M8.3 clarification.

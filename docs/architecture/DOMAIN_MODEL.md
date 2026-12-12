@@ -2,14 +2,34 @@
 
 > **Status:** ARCHITECTURE APPROVED (ADR-004, R1, R2 decided 2026-11-27).
 > Partially implemented: the core domain models and their validation exist in
-> `backend/src/sentinelops/` (see §0). The simulator, evidence store, diagnostics,
-> investigator, remediation, evaluation and API are not implemented.
+> `backend/src/sentinelops/` (see §0). The simulator is partly implemented
+> (scenario loading and configuration, metric generation, redis outage metric
+> propagation, generic deterministic log generation and, since M8.2, redis
+> outage log planning and an end-to-end `run_cache_outage` that returns
+> observable evidence and hidden records separately, and since M8.3 health-check
+> generation for a full redis outage). `GroundTruth` and `SimulationOutput` are
+> not. The evidence store,
+> diagnostics, investigator, remediation, evaluation and API are not
+> implemented.
 > **Date:** 2026-11-27 (contracts) · status updated 2026-12-02 (no contract changes)
 > · metric contract amended 2026-12-04 by ADR-013 (§3.5, §5.6), including the
 > pre-M4 decisions D10–D18. The metric code conforms to §5.6 after migration step
 > M4 (2026-12-04). The M5 metric decisions D19–D25 were accepted 2026-12-05
 > (§3.2, §3.4, §5.6, §6.2) and were implemented in migration step M5 on
-> 2026-12-05 (§0, R14).
+> 2026-12-05 (§0, R14). The M7 decisions D26–D31 (scenario configuration and
+> fault scope) and G1–G7 (redis outage propagation) were accepted 2026-12-05 and
+> implemented in M7 Stages 2 and 3 the same day (§0, §3.2, §3.2.1). Status
+> synchronised 2026-12-06. M7 Stage 4 (2026-12-06) added the T7 acceptance
+> tests: T7.1, T7.2 and T7.4–T7.6 are implemented and verified; T7.3 is deferred
+> under ADR-013 D31. M7 is complete with that explicit deferral. M8.1
+> (2026-12-07) added generic deterministic log generation (§0); no contract
+> change. M8.2 (2026-12-12) added redis outage log planning and an end-to-end
+> run (§0); it records one documented deviation from §3.3 (N is a log profile
+> parameter, not a scenario parameter) and adds `simulation.run` to the
+> api-forbidden imports (§2.2). M8.3 (2026-12-12, ADR-015) added health-check
+> generation for a full redis outage, completing T7.3 (§3.5), and clarified the
+> meaning of `service_id` for liveness and readiness checks (§5.7); partial-outage
+> health semantics are deferred.
 > **Scope:** Domain design. The planned AI investigator is specified separately in
 > [`AI_INVESTIGATOR.md`](AI_INVESTIGATOR.md).
 
@@ -19,7 +39,10 @@ This section reports what exists in code. It does not change any contract below.
 Rows were verified against `backend/src/sentinelops/` and `backend/tests/` at
 commit `13c5229` (2026-12-02, 554 tests passing) unless a row gives a later
 date. The metric row reflects ADR-013 migration steps M4 to M6 (2026-12-04/05); see
-`engineering/TEST_RESULTS.md` for the test results of each step.
+`engineering/TEST_RESULTS.md` for the test results of each step. The simulator
+and T5–T7 rows were re-verified on 2026-12-06 against the working tree after M7
+Stage 3 (uncommitted at that date; 1585 tests passing). The T7 row was updated
+after M7 Stage 4 (2026-12-06, uncommitted; 1605 tests passing).
 
 | Area | Spec | Status |
 |---|---|---|
@@ -35,11 +58,21 @@ date. The metric row reflects ADR-013 migration steps M4 to M6 (2026-12-04/05); 
 | `RootCause`, `RootCauseCategory` | §5.4 | Not implemented |
 | `InvestigationResult`, `InvestigationTrace` | §5.8, §5.9 | Not implemented |
 | Sealed `EvidenceStore`, canonical serialization, fingerprint | §6.3, §6.5 | Not implemented |
-| Simulator, scenarios, `GroundTruth`, T5–T7 | §3, §6.1, §6.4 | Not implemented |
+| Scenario definitions, registry, deterministic fixture loading | §3.2.1 | **Implemented** (2026-12-03). Since M7 Stage 2 (2026-12-05) the loader also rejects duplicate JSON keys at any depth. |
+| Scenario configuration: strict schema, `propagation-profile-v1`, resolver, `ResolvedScenarioConfig` | §3.2.1 | **Implemented** (ADR-013 D27, M7 Stage 2, 2026-12-05). The actual schema differs from the §3.2.1 sketch; see the note there. |
+| Deterministic metric snapshot generation (`healthy-baseline-v3`, generic metric effects) | §5.6, §6.4 | **Implemented** (metric snapshots only; flat values, no noise) |
+| Redis outage metric propagation (`simulation/propagation.py`) and hidden `PropagationRecord` | §3.2, §3.3, §3.5 | **Implemented for `redis_outage` only** (ADR-013 D26, D29–D31, G1–G7; M7 Stage 3, 2026-12-05). Database query, connection and utilisation effects and caller cache-metric effects. Other categories raise `ScenarioConfigurationError`. Latency effects not implemented (D31). |
+| Generic deterministic log generation (`simulation/logs/generator.py`: `LogEventSpec`, `generate_log_events`) | §5.5, §6.1, §6.4 | **Implemented** (M8.1, 2026-12-07). Turns observable log specs into `LogEvent` evidence: topology and inclusive-window checks, the six-hour window limit, `LOG` IDs in a content-based order. No scenario or fault logic. **Not wired into a simulation run.** |
+| Redis outage log planning (`simulation/log_specs/`: `LogProfile`, accounting, trace identity, `plan_cache_outage_logs`) | §3.3, §6.4 | **Implemented for `redis_outage` only** (M8.2, 2026-12-12). Plans observable log specs from the metric effects and the healthy baseline only: first N individual `CacheUnavailableError` warnings per cache caller with deterministic trace IDs, then periodic summaries with exact occurrence counts, an INFO recovery line if the fault ends inside the window, and background request summaries with aggregate request and error counts. N is a parameter of the named profile `log-profile-v1` (N = 10), not of the scenario: a documented deviation from §3.3. |
+| End-to-end run (`simulation/run.py`: `run_cache_outage`, `SimulationRun`) and observable bundle (`evidence/bundle.py`: `ObservableEvidence`) | §6.1, §6.2 | **Implemented, interim** (M8.2, 2026-12-12). `ObservableEvidence` (frozen, domain types only) is the observable half; `SimulationRun` keeps it apart from the hidden `ResolvedScenarioConfig`, `PropagationRecord` and log profile, and resists serialisation. Not the sealed `SimulationOutput`/`EvidenceStore` of §6.1/§6.3: no seal, fingerprint or `GroundTruth` labels. |
+| Health-check generation (`simulation/health/generator.py`: `HealthCheckSpec`, `generate_health_checks`; `simulation/health_specs/planner.py`: `plan_cache_outage_health_checks`) | §3.3, §3.4, §3.5, §5.7 | **Implemented for a full `redis_outage` only** (M8.3, ADR-015, 2026-12-12). One round of checks at every metric sampling time (300 s grid, `window_end` included when on the grid): liveness and readiness for all five services and a dependency check on all seven edges E1–E7, 17 per round. During the outage the cache's liveness and readiness and both callers' dependency checks on it are `unhealthy`; everything else is `healthy`, with database readiness derived from observable `db_connection_utilisation` (`unhealthy` only at ≥ 1.0, §3.4). `response_time_ms` and `detail` are always `None`. Partial outages are rejected (health semantics deferred), as are a zero baseline cache hit ratio and database utilisation ≥ 1.0 (audit corrections, 2026-12-12). |
+| `GroundTruth`, `SimulationOutput` | §6.1 | Not implemented (`simulation/ground_truth.py` holds only `PropagationRecord`) |
+| T5, T6 determinism tests | §6.4 | **Partial.** A T5-style static scan covers the three metric-generation modules only (not `propagation.py` or all of `simulation/`); extending it is a separate follow-up, not part of M7 (Stage 4 decision 6). Hash-seed subprocess tests cover metric generator and propagation output, not canonical serialization or a store fingerprint, which don't exist yet. M8.2 (2026-12-12) adds a T5-style scan of the five `simulation/log_specs/` modules (no clock, UUID or randomness, no scenario, propagation, ground-truth or run imports) and hash-seed subprocess tests for trace IDs and the full observable bundle of a run. M8.3 (2026-12-12) adds the same scans for `simulation/health/generator.py` and `simulation/health_specs/` and hash-seed tests for health-check generation and the extended bundle. |
+| T7 protected fallback test | §3.5 | **T7.1, T7.2, T7.4–T7.6 implemented and verified** (M7 Stage 4, 2026-12-06, `tests/test_protected_fallback_t7.py`), against the real fixture through the loader, resolver, propagation and generator. Test-only: there is no production runner or `SimulationOutput`. **T7.3 deferred** under ADR-013 D31: it needs scenario-specific log specs and health-check generation, which do not exist (generic log generation exists since M8.1). **M8.2 (2026-12-12):** the log half of T7.3 (no `PoolTimeoutError` logs in the protected run) is now tested in `tests/test_simulation_run.py`; the health-check half (database readiness never unhealthy) remains deferred until health-check generation exists. **M8.3 (2026-12-12): T7.3 is complete.** Database readiness is `healthy` at all 25 sampling times of the protected run (`test_t7_3_database_readiness_is_never_unhealthy`), derived from observable utilisation, not hard-coded. |
 | Diagnostic tools, rules engine, evidence validator (§5.4.1) | §2, §5.4.1 | Not implemented |
 | LangGraph investigator | [`AI_INVESTIGATOR.md`](AI_INVESTIGATOR.md) | Not implemented (planned) |
 | Remediation, evaluation, API | §2 | Not implemented |
-| Isolation tests T1–T4, T8–T10 | §6.2 | T1 implemented (ADR-013 M1). T2 implemented for the current evidence and observable models (ADR-013 M5, D25); tool output models join when the tools exist. T3, T4, T8–T10 not implemented (need the modules they guard) |
+| Isolation tests T1–T4, T8–T10 | §6.2 | T1 implemented (ADR-013 M1); since M8.2 it also forbids `api` from importing `simulation.run`. T2 implemented for the current evidence and observable models (ADR-013 M5, D25); tool output models join when the tools exist. T3, T4, T8–T10 not implemented (need the modules they guard) |
 
 ## Amendment to v0.3: metric contract (ADR-013, 2026-12-04)
 
@@ -65,12 +98,20 @@ date. The metric row reflects ADR-013 migration steps M4 to M6 (2026-12-04/05); 
 | D23 (2026-12-05) | `healthy-baseline-v3` replaces v2 (§5.6). |
 | D24 (2026-12-05) | Healthy ranges ("normal bounds", Q-M7) stay deferred to the evidence-validation milestone (§5.4.1). |
 | D25 (2026-12-05) | T2 schema leakage contract (§6.2). |
+| D26 (2026-12-05) | Query-to-connections model: Little's law with `W` derived from the healthy baseline (§3.2). |
+| D27–D31 (2026-12-05) | M7 scope: optional scenario configuration fields and `propagation-profile-v1` (§3.2.1); hidden-record models; the protected redis fallback fixture; outage metric semantics; scope limits (fallback protection for `redis_outage` only; latency, logs, health checks, health thresholds and the cascade deferred). Full text in ADR-013. |
+| G1–G7 (2026-12-05) | Redis outage propagation arithmetic (fallback and added load per cache edge, observed hit ratio, fault to the window end, fault required at propagation time, baseline must match the configuration, pool-limit rejection, exact arithmetic). Full text in ADR-013. |
 
 D10–D18 change no other section. The D19–D25 update (2026-12-05) also adds
 notes to §3.2 (cache-path reads), §3.3 (cross-reference), §3.4 (where metric
 signals are reported), §5.4.1 (Q-M7 deferral) and §6.2 (T2 contract). These
 notes record metric semantics only: topology, propagation, root causes,
 isolation and outcomes are unchanged.
+
+The M7 synchronisation (2026-12-06) adds a D26 note to §3.2 and an
+"illustrative versus implemented" note to §3.2.1, and updates the §0 status
+rows. It records decisions already accepted in ADR-013. Topology, propagation
+semantics (§3.3), root causes, isolation and outcomes are unchanged.
 
 ## Changes from v0.2
 
@@ -193,7 +234,7 @@ evaluation/{datasets,benchmarks,reports}/  # datasets & generated reports (data 
 | `diagnostics`, `investigation`, `remediation` | `domain`, `evidence` | **`simulation`, `evaluation`** |
 | `simulation` | `domain`, `evidence` | `diagnostics`, `investigation`, `evaluation` |
 | `evaluation` | everything | — |
-| `api` | everything **except** `simulation.ground_truth` outside evaluation endpoints | — |
+| `api` | everything **except** `simulation.ground_truth` and (M8.2) `simulation.run` outside evaluation endpoints | — |
 
 ---
 
@@ -272,9 +313,23 @@ lost hit ratio"): order 120 × 0.40 × 0.70 = 33.6, inventory 72 × 0.90 × 0.90
 because a normal miss is not a fallback. A partial outage scales these by the
 failing fraction. These are consequences of the default configuration, not
 code constants (§3.2.1); T7.1 (queries higher than the pre-incident samples)
-holds for any outage with a non-zero lost hit ratio. How query volume maps to
-active connections, which T7.2 and the fallback ceiling depend on, is not
-defined here; it is decided with the scenario fault parameters (ADR-013 M7).
+holds for any outage with a non-zero lost hit ratio.
+
+**Query volume to active connections (ADR-013 D26, accepted 2026-12-05;
+implemented in M7 Stage 3).** T7.2 and the fallback ceiling depend on this
+mapping. It uses a simplified Little's law model: for this simulation, each
+database query is assumed to hold one pool connection for the same average time
+`W`, so active connections = query rate × `W`.
+
+- `W` is derived from the healthy baseline, not a new constant:
+  `W = 35 / 248.88 s` (baseline active ÷ baseline queries/s).
+- During an outage, active = baseline active + `ceil(added queries/s × W)`, and
+  utilisation = active / `db_connections_max`.
+- With the default configuration, a full outage gives `ceil(91.92 × W) = 13`
+  added connections: 48 active, utilisation 0.48.
+- This is a designed simulation assumption, not a measured relationship.
+  `db_connection_wait_ms` stays at its baseline below the ceiling (D30).
+  Database and caller latency effects are deferred (D31).
 
 #### 3.2.1 Explicit scenario configuration
 
@@ -284,8 +339,29 @@ omitted, it falls back to a named, documented **baseline profile**, and the
 fully resolved configuration is recorded in `GroundTruth`. That way every run
 states exactly which parameters produced it.
 
-Illustrative structure. The file format is decided in the simulator milestone;
-JSON is preferred because it needs no extra dependency.
+> **Illustrative versus implemented (note added 2026-12-06).** The JSON below is
+> the original v0.3 design sketch (2026-11-27), kept for history. It is **not**
+> the implemented schema. The actual schema was fixed by ADR-013 D27 and built in
+> M7 Stage 2 (`simulation/scenarios/config.py`, `models.py`, `resolver.py`).
+> Differences:
+>
+> | Sketch below | Implemented (M7 Stage 2) |
+> |---|---|
+> | `"baseline_profile": "baseline-v1"` | `baseline_profile` is optional and defaults to `propagation-profile-v1`: the §3.2 edge defaults plus `db_connections_max` 100. An unknown name is rejected. It is separate from `healthy-baseline-v3`, which holds metric values. |
+> | `edges` with E6 and E7 | `edges` is optional, keyed by E1–E7. Each override sets at least one of `request_share`, `timeout_ms`, `baseline_cache_hit_ratio`. The hit ratio is allowed only on cache edges, and an explicit `null` is rejected. The resolver fills every unlisted value from the profile. |
+> | `resource_thresholds.database.db_connections_max` | `resources.database.db_connections_max` (strict int ≥ 1) |
+> | `health_thresholds` | Not in the schema. Health thresholds are deferred (D31). |
+> | `fallback_protection` | As sketched (`enabled`, `db_connection_utilisation_ceiling`). Allowed only for `redis_outage`; an enabled block needs a ceiling. |
+> | (none) | `fault`: `start_at`, optional `end_at`, `failing_fraction` in (0, 1]. Only for `redis_outage`. The start lies in `[window_start, window_end)` and the end is ≤ `window_end`. A missing end resolves to `window_end`. |
+> | (none) | Duplicate JSON keys at any depth are rejected by the loader. |
+>
+> The ceiling check is applied when propagation is computed (G4–G6), not when
+> the file is loaded. A file may omit `fault`, but propagation rejects a
+> `redis_outage` without one. The implemented fixture is
+> `simulation/scenarios/redis_outage_protected_fallback/scenario.json` (D29).
+
+Illustrative structure (historical sketch; see the note above). JSON was chosen
+as the file format because it needs no extra dependency.
 
 ```json
 {
@@ -352,6 +428,14 @@ degrades:**
 - Caller logs: `WARNING` `CacheUnavailableError` with `fallback=database`.
   After the first N occurrences the caller logs a periodic summary instead,
   like a circuit breaker opening. N is a scenario parameter.
+  > **M8.2 deviation (2026-12-12, documented):** in the implementation N is a
+  > parameter of the named log profile `log-profile-v1` (`first_n_individual`
+  > = 10), and `ScenarioDefinition` has no override. The profile used by a run
+  > is recorded on its hidden side (`SimulationRun.log_profile`). A scenario
+  > override can be added later without changing the accounting. Summaries
+  > report exact occurrence counts: `N(t) = ceil(v·(t − s))` from the effect
+  > value `v`, over half-open intervals anchored at the window start, minus
+  > the occurrences already logged individually.
 - Caller latency rises by the fallback cost: cache hit ratio × (DB read latency − cache latency).
 - **Fallback load is transferred to `database`.** Active connections and query
   rate rise in proportion to the lost hit ratio (query arithmetic in §3.2,
@@ -418,9 +502,11 @@ a scenario sets `fallback_protection.enabled = true`. The value comes from
 fallback scenario). No other scenario is constrained by it, and no code path
 hard-codes 0.85.
 
-**Enforcement: reject, don't clamp.** When the scenario is loaded, the simulator
-computes the peak fallback demand implied by its parameters. If peak utilisation
-would exceed the ceiling, generation fails with `ScenarioConfigurationError`.
+**Enforcement: reject, don't clamp.** The ceiling is checked when propagation is
+computed, not when the scenario file is loaded. Propagation computes the peak
+utilisation implied by the scenario's parameters. If it exceeds the configured
+ceiling, propagation fails with `ScenarioConfigurationError` and no metrics are
+generated. The simulator rejects; it never clamps.
 It does **not** silently clip the numbers, because clipping would invent a
 protection mechanism that the simulated system doesn't have. It would also make
 the metrics internally inconsistent: higher fallback volume with less DB load
@@ -442,11 +528,13 @@ own causal correctness, but never shown to the investigator.
 **Test T7 (protected fallback):** generate the protected-fallback Redis scenario and assert:
 
 1. DB `db_queries_per_s` and `db_connections_active` during the outage are higher than the pre-incident baseline samples.
-2. Every DB `db_connection_utilisation` sample is ≤ the configured ceiling (0.85) and < 1.0.
-3. No `PoolTimeoutError` log events. DB readiness is never `unhealthy`.
+2. Every DB `db_connection_utilisation` sample is ≤ the configured ceiling and < 1.0.
+3. No `PoolTimeoutError` log events, and DB readiness is never `unhealthy`. **Implemented:** the log half in M8.2 and the readiness half in M8.3 (2026-12-12, `tests/test_simulation_run.py`); originally deferred under ADR-013 D31.
 4. Callers' `cache_fallback_requests_per_s` > 0 during the outage.
-5. Hidden propagation record: added DB load > 0 and peak utilisation ≤ ceiling.
-6. A config that would breach the ceiling raises `ScenarioConfigurationError`.
+5. The observable DB metrics agree with the hidden propagation record: added query load and peak utilisation (added DB load > 0, peak utilisation ≤ ceiling).
+6. A configuration that breaches the ceiling is rejected with `ScenarioConfigurationError`.
+
+Status (M7 Stage 4, 2026-12-06): T7.1, T7.2 and T7.4–T7.6 are implemented in `tests/test_protected_fallback_t7.py`. T7.3 is deferred (see §0).
 
 **Future (not MVP): cascading failure scenario.** This is a separately labelled
 scenario family (`redis_outage_cascade`) where protection is disabled and the
@@ -823,7 +911,7 @@ callers, database p99).
 
 | Field | Type | Validation |
 |---|---|---|
-| *common* | `id` = `{incident_id}-HC-{nnnn}`; `service_id` = the service **performing** the check | |
+| *common* | `id` = `{incident_id}-HC-{nnnn}`; `service_id`: see the clarification below the tables (M8.3) | |
 | `check_type` | `HealthCheckType` | `liveness` \| `readiness` \| `dependency` |
 | `status` | `HealthStatus` | `healthy` \| `degraded` \| `unhealthy` \| `unknown` |
 | `target_service_id` | `ServiceId \| None` | **required iff** `check_type == dependency`; must be a real edge `service_id → target` (cross-object check) |
@@ -847,6 +935,29 @@ database unhealthy" is the normal signature of a *propagated* failure.
 `unknown` means "couldn't observe". It is not evidence of health.
 
 No probe intervals, restart policies or orchestration semantics are modelled.
+
+**`service_id` (clarification, approved 2026-12-12, M8.3, ADR-015).** For
+liveness and readiness, `service_id` is the service being observed; the probe
+that observes it is external and not modelled. For dependency, `service_id` is
+the caller that performs the check. (This replaces the earlier wording "the
+service **performing** the check", which could not describe a liveness check
+of a service that is down, such as the §3.4 redis root-cause signal.) No
+reporter field and no monitoring service exist.
+
+> **Generation (M8.3, 2026-12-12).** The simulator emits one round of checks at
+> every metric sampling time (the 300 s grid, `window_end` included when on the
+> grid) and evaluates effects with the metric generator's half-open rule. During
+> a **full** redis outage: `redis-cache` liveness and readiness `unhealthy`;
+> `order-service` and `inventory-service` dependency checks on `redis-cache`
+> `unhealthy`; every other check `healthy`. Database readiness is derived from
+> observable `db_connection_utilisation` (`unhealthy` only when ≥ 1.0, i.e.
+> `active == max`, §3.4). `response_time_ms` and `detail` are always `None`
+> (no latency or text is invented; latency effects are deferred, D31).
+> `degraded` and `unknown` are not produced. Health checks for a partial outage
+> are **deferred**: the planner rejects them. It also rejects a cache caller with
+> a baseline hit ratio of 0 (full and partial outages then look the same) and
+> any database utilisation ≥ 1.0 (an exhausted pool is outside the redis
+> matrix; audit corrections, 2026-12-12, ADR-015).
 
 ### 5.8 InvestigationResult (new — Req. 3)
 
@@ -923,6 +1034,16 @@ sequenceDiagram
     T->>Store: read-only queries
     Note over T,GT: diagnostics/investigation cannot import simulation/ or evaluation/
 ```
+
+> **Interim (M8.2, 2026-12-12):** `simulation.run.run_cache_outage` returns a
+> `SimulationRun`, not `SimulationOutput`. Its `observable` property is an
+> `evidence.bundle.ObservableEvidence` (metric snapshots, log events and, since
+> M8.3, health checks; domain types only, with one evidence ID set shared by
+> all three); `resolved_config`, `propagation` and `log_profile` are hidden.
+> `SimulationRun` is a plain immutable `__slots__` class, so Pydantic, `json`,
+> `dataclasses.asdict`, pickle and copy all refuse it; only the observable
+> bundle serialises. There is no seal, fingerprint or `GroundTruth` labelling
+> yet.
 
 The generator returns `SimulationOutput(store: SealedEvidenceStore, ground_truth: GroundTruth)`.
 Only the store is handed to diagnostics. The ground truth stays with whoever
@@ -1048,4 +1169,4 @@ job, not the models'. The test that canonical serialization turns `-0.0` into
 | R11 | **Reject-don't-clamp (§3.5)** means a badly tuned protected scenario fails to generate rather than producing data. | Intended: it surfaces bad configuration loudly. The error message reports the computed peak utilisation so the author can retune. | No, but noted for review |
 | R12 | `db_connection_utilisation` duplicates information in `active / max`. | Kept deliberately (R1 requires independent recording), with a consistency check (1e-9 tolerance) so the two can't drift. | No |
 | R13 | T9 canary test and the trace model can only fully run once the investigator exists. | Rules-engine version is in the rules milestone; the agent version (with a stubbed model, no Ollama needed) is in the investigator milestone. | No |
-| R14 | Metric code diverged from §5.6 until ADR-013 step M4. **Mostly resolved by M4 (2026-12-04).** Applicability, units and upper bounds were decided on 2026-12-05 (D19–D21, Q-M1 and Q-M3 resolved) and implemented in M5 the same day. Remaining: "normal bounds" (Q-M7, deferred by D24). The unused simulation registry, loader and JSON copies were retired in M6 (2026-12-05). | Finish M5 (metadata) and M6 (retirement) before the sealed `EvidenceStore` and canonical serialization (§6.3, §6.5), so any rename or metadata change needs no `schema_version` bump. | Yes: ADR-013 Q-M7 (deferred to evidence validation) |
+| R14 | Metric code diverged from §5.6 until ADR-013 step M4. **Resolved by M4–M6:** M4 core metric contract complete (2026-12-04); M5 applicability and metadata complete (D19–D21, 2026-12-05); M6 retirement of the legacy metric definitions and the duplicate simulation registry and loader complete (2026-12-05). Remaining: "normal bounds" (Q-M7), deferred by D24 to evidence validation. | M4–M6 landed before the sealed `EvidenceStore` and canonical serialization (§6.3, §6.5), so those renames and metadata changes need no `schema_version` bump. | Yes: ADR-013 Q-M7 (deferred by D24 to evidence validation) |

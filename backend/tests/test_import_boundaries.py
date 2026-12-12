@@ -68,7 +68,10 @@ FORBIDDEN_PROJECT_MODULES: Mapping[str, tuple[str, ...]] = MappingProxyType(
         # §2.2: api may import everything except simulation.ground_truth
         # "outside evaluation endpoints". No API module exists yet, so no
         # endpoint is exempt; an exemption needs a reviewed rule change.
-        "api": (f"{PACKAGE}.simulation.ground_truth",),
+        # M8.2: simulation.run holds a SimulationRun, which carries the hidden
+        # resolved configuration and propagation record next to the observable
+        # bundle, so api may not import it either.
+        "api": (f"{PACKAGE}.simulation.ground_truth", f"{PACKAGE}.simulation.run"),
     }
 )
 
@@ -82,8 +85,8 @@ RULE_DESCRIPTIONS: Mapping[str, str] = MappingProxyType(
         "simulation": "simulation may import only domain and evidence (and itself)",
         "evaluation": "evaluation may import all project packages",
         "api": (
-            "api may import all project packages except simulation.ground_truth "
-            "(evaluation-endpoint exemption not yet defined)"
+            "api may import all project packages except simulation.ground_truth and "
+            "simulation.run (evaluation-endpoint exemption not yet defined)"
         ),
         ROOT_LAYER: "the sentinelops package root may not import any project package",
     }
@@ -361,6 +364,16 @@ def _violations(make_package, path: str, source: str) -> list[str]:
         pytest.param(
             "simulation/a.py", "import sentinelops.domain.topology", id="simulation-domain"
         ),
+        pytest.param(
+            "simulation/health/generator.py",
+            "from sentinelops.evidence.validation import validate_health_check_topology",
+            id="sim-health-evidence-validation",
+        ),
+        pytest.param(
+            "simulation/health_specs/planner.py",
+            "from sentinelops.simulation.metrics.generator import sampling_timestamps",
+            id="sim-health-specs-metrics",
+        ),
         pytest.param("diagnostics/a.py", "from sentinelops.evidence import x", id="diag-evidence"),
         pytest.param("investigation/a.py", "from sentinelops.domain import x", id="inv-domain"),
         pytest.param("remediation/a.py", "from sentinelops.domain import x", id="rem-domain"),
@@ -374,6 +387,14 @@ def _violations(make_package, path: str, source: str) -> list[str]:
         pytest.param("api/a.py", "from sentinelops.evaluation import metrics", id="api-evaluation"),
         pytest.param(
             "api/a.py", "from sentinelops.simulation import ground_truths", id="api-gt-lookalike"
+        ),
+        pytest.param(
+            "api/a.py", "from sentinelops.simulation import runner", id="api-run-lookalike"
+        ),
+        pytest.param(
+            "api/a.py",
+            "from sentinelops.evidence.bundle import ObservableEvidence",
+            id="api-bundle",
         ),
     ],
 )
@@ -497,6 +518,24 @@ def test_allowed_imports_pass(make_package, path, source):
             "from sentinelops.simulation import ground_truth",
             "sentinelops.simulation.ground_truth",
             id="api-gt-from-parent",
+        ),
+        pytest.param(
+            "api/a.py",
+            "import sentinelops.simulation.run",
+            "sentinelops.simulation.run",
+            id="api-run-import",
+        ),
+        pytest.param(
+            "api/a.py",
+            "from sentinelops.simulation.run import run_cache_outage",
+            "sentinelops.simulation.run",
+            id="api-run-from",
+        ),
+        pytest.param(
+            "api/a.py",
+            "from sentinelops.simulation import run",
+            "sentinelops.simulation.run",
+            id="api-run-from-parent",
         ),
         pytest.param(
             "__init__.py",
@@ -668,6 +707,12 @@ def test_resolve_relative_beyond_top_level_raises(importer, is_package, level):
             "from ..simulation import ground_truth",
             "sentinelops.simulation.ground_truth",
             id="api-gt-relative",
+        ),
+        pytest.param(
+            "api/a.py",
+            "from ..simulation import run",
+            "sentinelops.simulation.run",
+            id="api-run-relative",
         ),
     ],
 )

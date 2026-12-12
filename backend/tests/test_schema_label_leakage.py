@@ -8,7 +8,9 @@ Scope (D25):
 
 - Covered: every ``Evidence`` subclass in ``sentinelops.domain`` (``LogEvent``,
   ``HealthCheckResult``, ``MetricSnapshot``) and the observable models the tools
-  return (``Incident``, ``ServiceTopology``, ``Service``, ``Dependency``).
+  return (``Incident``, ``ServiceTopology``, ``Service``, ``Dependency``), and
+  the M8.2 observable bundle ``ObservableEvidence`` that a simulation run
+  exposes to investigator-facing code.
 - Diagnostic tool output models do not exist yet; they join ``COVERED_MODELS``
   when the diagnostic tools are implemented.
 - Investigator output (``InvestigationResult``, whose ``root_cause`` field is
@@ -38,6 +40,7 @@ from sentinelops.domain.log_event import LogEvent
 from sentinelops.domain.metric_snapshot import MetricSnapshot
 from sentinelops.domain.service import Service
 from sentinelops.domain.topology import ServiceTopology
+from sentinelops.evidence.bundle import ObservableEvidence
 
 # --- The D25 contract, written literally ------------------------------------------
 
@@ -89,6 +92,7 @@ COVERED_MODELS: tuple[type[BaseModel], ...] = (
     ServiceTopology,
     Service,
     Dependency,
+    ObservableEvidence,
 )
 
 SCHEMA_MODES = ("validation", "serialization")

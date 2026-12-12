@@ -757,3 +757,537 @@ name). After the fix: 16 passed.
 - **Added (16):** the retirement guard tests.
 - **Ruff file count:** 61 at M5 − 3 deleted modules − 3 deleted test files + 1
   new test file = 56.
+
+---
+
+## 2026-12-05 — M7 Stage 2: scenario configuration schema and resolver
+
+Environment unchanged (Python 3.13.18, pydantic 2.14.4, pytest 9.2.0, Ruff
+0.17.6). Commands were run from `backend/`; `git diff --check` from the repository
+root. Baseline: 1322 passed (M6, commit `bdafb88`).
+
+**During implementation:**
+
+- With the first version of the model rule, the full suite gave **9 failed,
+  1313 passed**, all in `test_scenario_registry.py`.
+- Cause: an unapproved "redis_outage requires a fault" rule. The rule was
+  removed and the tests were left unchanged.
+- After that: 1322 passed before the new tests were added.
+
+**Mutation check** (9 broken copies of the code, run against
+`tests/test_scenario_config.py`): every one caught, with 1 to 24 failures each.
+Details in IMPLEMENTATION_LOG.
+
+**Final Stage 2 verification (latest verified result, 2026-12-05):**
+
+| Command | Result |
+|---|---|
+| `pytest -q tests/test_scenario_config.py` | 151 passed |
+| `pytest -q` on the import-boundary, schema-leakage, retirement and 4 scenario test files | 231 passed |
+| `pytest -q` | **1473 passed in 1.71s** |
+| `ruff check .` | All checks passed! |
+| `ruff format --check .` | 60 files already formatted |
+| Generator fingerprint script, `PYTHONHASHSEED` = 0, 1, random | SHA-256 `6d1b1f26884f49514982aaacfddcf1b6088ba8fd102ca41fdb89fd5c779820c6` each time (unchanged) |
+| `git diff --check` (repo root) | no output, exit 0 |
+
+**Counts:**
+
+- **Tests:** 1322 + 151 = **1473**.
+- **Ruff file count:** 56 + 3 new modules + 1 new test file = 60.
+
+---
+
+## 2026-12-05 — M7 Stage 2 review corrections
+
+Baseline: 1473 passed (Stage 2). Commands run from `backend/`; `git diff --check`
+from the repository root.
+
+| Command | Result |
+|---|---|
+| `pytest -q tests/test_scenario_config.py` | 191 passed (151 + 40) |
+| `pytest -q tests/test_scenario_loader.py` | 22 passed (10 existing + 12 new) |
+| `pytest -q` on the scenario loader, registry, definition and fixture tests | 53 passed |
+| `pytest -q tests/test_import_boundaries.py tests/test_schema_label_leakage.py` | 174 passed |
+| `pytest -q` | **1525 passed in 1.64s** |
+| `ruff check .` | All checks passed! |
+| `ruff format --check .` | 60 files already formatted |
+| Generator fingerprint script, `PYTHONHASHSEED` = 0, 1, random | 100 snapshots, `MET-0001` to `MET-0100`, SHA-256 `6d1b1f26884f49514982aaacfddcf1b6088ba8fd102ca41fdb89fd5c779820c6` each time (unchanged) |
+| `git diff --check` | no output, exit 0 |
+
+**Mutation check** (each correction reverted in a scratch copy): 9, 9, 2, 7 and
+5 failures. Every reverted correction was caught.
+
+**Test count:** 1473 + 40 + 12 = **1525**.
+
+---
+
+## 2026-12-05 — M7 Stage 3: redis outage propagation
+
+Environment unchanged (Python 3.13.18, pydantic 2.14.4, pytest 9.2.0, Ruff
+0.17.6). Commands run from `backend/`; `git diff --check` from the repository
+root. Baseline, re-run before any change: **1525 passed**, Ruff clean (60 files),
+healthy fingerprint `6d1b1f26…`.
+
+**During implementation:** the first run of `tests/test_propagation.py` gave
+1 failed, 81 passed (with the loader tests). The failure was a wrong
+assumption in my own test (`72 × 0.90 × 0.90` does not drift in float); the
+test was corrected. Ruff then reported 1 E501 and 1 file to reformat
+(layout only).
+
+**Mutation check** (scratch copy of `backend/` and the fixtures, run against
+`tests/test_propagation.py`; a sanity run of the unmutated copy gave 60 passed
+plus a check that the copy was loaded):
+
+| Mutation | Failures |
+|---|---|
+| G1 added = fallback × (1 − hit) | 15 |
+| G1 fallback ignores failing fraction | 2 |
+| G2 hit ratio unchanged by outage | 3 |
+| G3 `end_at` always the fault end | 4 |
+| G4 missing-fault check removed | 1 |
+| G5 baseline check not called | 14 |
+| G5 tolerance 1e-6 instead of exact | 1 |
+| G6 `>=` becomes `>` | 2 |
+| ceiling `>` becomes `>=` | 1 |
+| ceiling clamps instead of rejecting | 1 |
+| G7 binary `Fraction(float)` | 42 |
+| G7 plain float arithmetic | 30 |
+| D26 floor instead of ceil | 10 |
+| D30 cache errors = 0 | 2 |
+| effect order unsorted | 1 |
+
+A first harness run showed every mutant passing: pytest's `pythonpath = ["src"]`
+loaded the real code. That run was discarded; the table is from the corrected harness.
+
+**Final Stage 3 verification (latest verified result, 2026-12-05):**
+
+| Command | Result |
+|---|---|
+| `pytest -q tests/test_propagation.py` | 60 passed |
+| `pytest -q tests/test_scenario_loader.py` | 22 passed |
+| `pytest -q` | **1585 passed** |
+| `ruff check .` | All checks passed! |
+| `ruff format --check .` | 62 files already formatted |
+| Healthy fingerprint script, `PYTHONHASHSEED` = 0, 1, 12345, random | 100 snapshots, `MET-0001` to `MET-0100`, SHA-256 `6d1b1f26884f49514982aaacfddcf1b6088ba8fd102ca41fdb89fd5c779820c6` each time (unchanged) |
+| Redis fixture pipeline, same four hash seeds | 100 snapshots, `MET-0001` to `MET-0100`, SHA-256 `93ff90ab7ede630be4c1e569de86e0b3ff02ad080cc3dc820134ed8aa6d3b78a` each time; propagation output JSON SHA-256 `e5add893ed6467615d27b195b9805db22a26cb419bfafac6998646589817abaf` each time |
+| `git diff --check` | no output, exit 0 |
+
+**Redis fingerprint reference input:** the fixture loaded from
+`simulation/scenarios/`, resolved, propagated with `DEFAULT_HEALTHY_BASELINE`,
+then generated over the approved E1–E7 topology as `INC-A1B2C3` at the 5-minute
+interval. Payload: each snapshot's `model_dump_json()`, joined by newlines.
+
+**Counts:**
+
+- **Tests:** 1525 + 60 = **1585** (the loader test changed its assertions, not its count).
+- **Ruff file count:** 60 + `propagation.py` + `test_propagation.py` = 62.
+
+---
+
+## 2026-12-06 — M7 Stage 3 close-out audit and documentation sync
+
+Environment unchanged (Python 3.13.18, pydantic 2.14.4, pytest 9.2.0, Ruff
+0.17.6). Commands run from `backend/`; `git diff --check` from the repository
+root. No source, test or fixture file was changed. Runs used
+`PYTHONDONTWRITEBYTECODE=1`, `pytest -p no:cacheprovider` and
+`ruff --no-cache`, so no cache files were written.
+
+**Run during the read-only audit, and again after the documentation edits:**
+
+| Command | Result |
+|---|---|
+| `pytest -q` | **1585 passed** (unchanged from Stage 3) |
+| `pytest -q tests/test_propagation.py tests/test_scenario_loader.py tests/test_scenario_config.py` (audit run only) | 273 passed (60 + 22 + 191) |
+| `ruff check .` | All checks passed! |
+| `ruff format --check .` | 62 files already formatted |
+| Healthy fingerprint (scratch script, outside the repository), `PYTHONHASHSEED` = 0, 1, 12345 | 100 snapshots, `MET-0001` to `MET-0100`, SHA-256 `6d1b1f26884f49514982aaacfddcf1b6088ba8fd102ca41fdb89fd5c779820c6` each time |
+| Redis fixture pipeline, same three hash seeds | 100 snapshots, SHA-256 `93ff90ab7ede630be4c1e569de86e0b3ff02ad080cc3dc820134ed8aa6d3b78a`; propagation JSON SHA-256 `e5add893ed6467615d27b195b9805db22a26cb419bfafac6998646589817abaf`; each time |
+| Hidden record (redis fixture) | E6 64.8 / 58.32, E7 48.0 / 33.6, added 91.92 queries/s, 13 added connections, peak utilisation 0.48, ceiling 0.85 |
+| `git diff --check` | no output, exit 0 |
+
+**Not re-run:** the 15 Stage 3 mutation checks. The 2026-12-05 table above is
+the only record of them.
+
+**Reference inputs** are the same as in the Stage 3 entry. The healthy run uses
+the approved E1–E7 topology, `INC-A1B2C3`, 2026-12-03 10:00–12:00 UTC and the
+5-minute interval. The redis run uses the fixture loaded from
+`simulation/scenarios/`, resolved and propagated with `DEFAULT_HEALTHY_BASELINE`.
+
+---
+
+## 2026-12-06 — M7 Stage 4: T7 acceptance tests
+
+Environment unchanged (Python 3.13.18, pydantic 2.14.4, pytest 9.2.0, Ruff
+0.17.6). Commands run from `backend/` with `PYTHONDONTWRITEBYTECODE=1`,
+`-p no:cacheprovider` and `--no-cache`; `git diff --check` from the repository
+root.
+
+**Baseline before changes:** `pytest -q` 1585 passed.
+
+**During implementation:**
+
+- First run of the new file: 20 passed.
+- `ruff check` reported 1 E501, and `ruff format --check` 1 file to reformat
+  (one generator expression). Fixed with `ruff format` (layout only).
+- The tests passed on first run because the behaviour already existed. Their
+  sensitivity comes from the mutation check below.
+
+**Mutation check.** Mirrored scratch copies of the repository, each with a
+scratch-only sanity test that the copy's modules are the ones imported.
+Unmutated copy: 21 passed. Sanity test: passed in every mutant run.
+
+| Mutant | Result | Failing T7 tests |
+|---|---|---|
+| M1a ceiling check off (propagation) | 1 failed | `test_t7_6_scenario_with_ceiling_below_the_peak_is_rejected` |
+| M1b ceiling check off (propagation + record) | 1 failed | `test_t7_6_scenario_with_ceiling_below_the_peak_is_rejected` |
+| M2 added connections = 0 | 2 failed | `test_t7_1_…[db_connections_active]`, `test_t7_5_…` |
+| M3 fallback effects dropped | 1 failed | `test_t7_4_every_cache_caller_falls_back_in_every_outage_sample` |
+| M4 fault end always explicit | 5 failed | `test_t7_1_…` ×2, `test_t7_4_every_cache_caller…`, `test_observed_query_increase…`, `test_observed_connection_increase…` |
+| M5 start at `window_start` | 4 failed | `test_t7_1_…` ×2, `test_observed_query_increase…`, `test_observed_connection_increase…` |
+| M6 pool limit `>` | 1 failed | `test_t7_2_a_run_reaching_full_utilisation_is_rejected` |
+| M7 record connections + 1 | 2 failed | `test_observed_connection_increase…`, `test_t7_2_a_run_reaching_full_utilisation_is_rejected` |
+| M8 observed queries 2 × added | 1 failed | `test_observed_query_increase…` |
+| M9 record peak halved | 3 failed | `test_maximum_observed_utilisation…`, both `test_t7_6_…` |
+| M10 fallback metric without the cache condition | 1 failed, 17 errors | fixture setup errors (non-specific) |
+| M10b M10 + payment fallback baseline value | 1 failed | `test_t7_4_services_without_a_cache_dependency_report_no_fallback_metric` |
+| M11 third scenario fixture | 1 failed | `test_exactly_two_scenario_fixtures_are_loaded` |
+| M12 4 × connections, ceiling checks off | 3 failed | `test_t7_2_every_utilisation_sample…`, `test_t7_5_…`, `test_t7_6_…below_the_peak…` |
+| M13 final sample dropped | 1 failed | `test_pre_fault_and_outage_sample_sets…` |
+| M14 random noise on queries | 2 failed | `test_two_runs_give_equal…`, `test_observed_query_increase…` |
+| M15 fixture ceiling = peak (scratch fixture) | 1 failed | `test_observable_snapshots_do_not_report_the_configured_ceiling` |
+| M16 extra `FaultCategory` | 1 failed | `test_fault_category_list_matches_the_enum` |
+
+No production mutant for `test_incident_id_is_derived_from_scenario_id_and_seed`
+(a wiring check) or `test_observable_snapshots_carry_no_scenario_labels`.
+The scan's sensitivity was meant to be shown by
+`test_leakage_check_detects_a_planted_label`. *Correction (review,
+2026-12-06): that self-test did not call the scan, so it showed nothing about
+it. The revised self-test and its mutation results are in the
+review-corrections entry below.*
+
+**Final Stage 4 verification (latest verified result, 2026-12-06):**
+
+| Command | Result |
+|---|---|
+| `pytest -q` | **1605 passed** |
+| `pytest -q tests/test_protected_fallback_t7.py tests/test_propagation.py tests/test_scenario_loader.py` | 102 passed (20 + 60 + 22) |
+| `ruff check .` | All checks passed! |
+| `ruff format --check .` | 63 files already formatted |
+| Healthy fingerprint, `PYTHONHASHSEED` = 0, 1, 12345 | 100 snapshots, SHA-256 `6d1b1f26884f49514982aaacfddcf1b6088ba8fd102ca41fdb89fd5c779820c6` each time (unchanged) |
+| Redis fixture pipeline (`INC-A1B2C3`), same seeds | snapshots `93ff90ab7ede630be4c1e569de86e0b3ff02ad080cc3dc820134ed8aa6d3b78a`, propagation JSON `e5add893ed6467615d27b195b9805db22a26cb419bfafac6998646589817abaf` each time (unchanged) |
+| `git diff --quiet HEAD -- simulation/scenarios/database_connection_exhaustion/scenario.json` | identical to HEAD |
+| Scenario fixtures on disk | exactly 2 |
+| `git diff --check` | no output, exit 0 |
+
+**Counts:**
+
+- **Tests:** 1585 + 20 = **1605**.
+- **Ruff file count:** 62 + 1 new test file = 63.
+
+---
+
+## 2026-12-06 — M7 Stage 4 review corrections
+
+Environment unchanged (Python 3.13.18, pydantic 2.14.4, pytest 9.2.0, Ruff
+0.17.6). Commands run from `backend/` with `PYTHONDONTWRITEBYTECODE=1`,
+`-p no:cacheprovider` and `--no-cache`; git commands from the repository root.
+Only `tests/test_protected_fallback_t7.py` changed (F1, F2, F4, F5; details in
+IMPLEMENTATION_LOG). Test count unchanged.
+
+**Mutation check** (`mutate_t7_corrections.py`, mirrored scratch copies with the
+import sanity test; unmutated copy 21 passed; sanity test passed in every run):
+
+| Mutant | Result | Failing T7 tests |
+|---|---|---|
+| C1 broken shared helper (`_find_labels` returns `[]`) | 1 failed | `test_leakage_check_detects_a_planted_label` |
+| C2a `"adversarial"` removed from the constant | 1 failed | `test_leakage_check_detects_a_planted_label` |
+| C2b configuration keys removed from the scan | 1 failed | `test_leakage_check_detects_a_planted_label` |
+| M1a ceiling check off (propagation) | 1 failed | `test_t7_6_…below_the_peak…` |
+| M1b ceiling check off (propagation + record) | 1 failed | `test_t7_6_…below_the_peak…` |
+| M12 4 × connections, ceiling checks off | 3 failed | `test_t7_2_every_utilisation_sample…`, `test_t7_5_…`, `test_t7_6_…below_the_peak…` |
+| C3 clamp to ceiling (4 × connections) | 3 failed | `test_observable_snapshots_do_not_report_the_configured_ceiling` (precondition), `test_observed_connection_increase…`, `test_t7_6_…below_the_peak…` |
+| M15 fixture ceiling = peak | 1 failed | `test_observable_snapshots_do_not_report_the_configured_ceiling` (precondition) |
+| M6 pool limit `>` (full pool accepted) | 1 failed | `test_t7_2_a_run_reaching_full_utilisation_is_rejected` |
+| M7 record connections + 1 | 1 failed | `test_observed_connection_increase…` (the full-pool test no longer fails: it uses observed snapshots) |
+| C4 observed peak one connection above the record | 4 failed | `test_t7_6_…equal_to_the_peak_is_accepted` (`assert 0.49 <= 0.48`), `test_maximum_observed_utilisation…`, `test_observed_connection_increase…`, `test_t7_2_a_run_reaching_full_utilisation_is_rejected` |
+
+**Final verification (latest verified result, 2026-12-06):**
+
+| Command | Result |
+|---|---|
+| `pytest -q` | **1605 passed** |
+| `pytest -q tests/test_protected_fallback_t7.py` | 20 passed |
+| `ruff check .` | All checks passed! |
+| `ruff format --check .` | 63 files already formatted |
+| `git diff --check` | no output, exit 0 |
+| `git diff --quiet HEAD -- simulation/scenarios/database_connection_exhaustion/scenario.json` | identical to HEAD |
+| Scenario fixtures on disk | exactly 2 |
+| Files under `backend/src/` and `simulation/` modified on 2026-12-06 | none |
+| `git diff --cached --name-only` | empty (nothing staged) |
+
+**Not re-run:** the fingerprint scripts (no production or fixture file changed)
+and the Stage 4 mutants not listed above.
+
+---
+
+## 2026-12-07 — M8.1: deterministic log evidence generator
+
+Environment unchanged (Python 3.13.18, pydantic 2.14.4, pytest 9.2.0, Ruff
+0.17.6). Commands run from `backend/`; `git diff --check` from the repository
+root.
+
+**Baseline before changes:** `pytest -q` 1605 passed (verified 2026-12-07).
+
+**During implementation:**
+
+- First collection failed: `Annotated[...]` needs at least one metadata item,
+  and `error_type` has none. Fixed by returning the bare annotation in that
+  case.
+- First test run: 102 passed, 1 failed
+  (`test_attribute_insertion_order_does_not_change_output`). Attribute key
+  order leaked into the JSON. Fixed in the generator (sorted keys; see
+  IMPLEMENTATION_LOG).
+- `ruff check`: 1 E501 in the new test file. `ruff format` fixed it (layout
+  only).
+
+**Coverage** (`tests/test_log_generator.py`, 104 tests):
+
+- generation and field copying;
+- incident ownership, the `LOG` prefix and the 0001-based sequence;
+- ordering rules and tie-breaks;
+- every permutation of the input gives identical output;
+- attribute insertion order does not change the output;
+- identical digests under `PYTHONHASHSEED` 0, 1 and 12345 (subprocess);
+- duplicates are kept;
+- unknown service;
+- naive and non-UTC timestamps;
+- one microsecond before and after the window;
+- inclusive boundaries;
+- empty, reversed, over-six-hour and non-UTC windows;
+- exactly 9,999 events allowed and 10,000 rejected, with the limit checked
+  before any event is built;
+- invalid spec fields and extra label fields;
+- spec constraints equal to LogEvent's;
+- untrusted messages and attributes preserved verbatim;
+- frozen events and read-only attributes;
+- static checks for imports, execution and clock use, including a regression
+  check that nothing from `sentinelops.simulation.metrics` (package or
+  submodule, absolute or relative) is imported;
+- the signature takes observable inputs only;
+- no scenario labels in the evidence generated against the real fixture.
+
+**Final verification (latest verified result, 2026-12-07):**
+
+| Command | Result |
+|---|---|
+| `pytest -q tests/test_log_generator.py` | 104 passed |
+| `pytest -q` | **1709 passed** |
+| `ruff check .` | All checks passed! |
+| `ruff format --check .` | 66 files already formatted |
+| `git diff --check` | no output, exit 0 |
+
+**Counts:**
+
+- **Tests:** 1605 + 104 = **1709**.
+- **Ruff file count:** 63 + 3 new files (`logs/__init__.py`, `logs/generator.py`,
+  `tests/test_log_generator.py`) = 66.
+
+**Follow-up (2026-12-07, after review):**
+
+- **Move:** `MAX_EVIDENCE_SEQUENCE` moved to `domain/identifiers.py`. Both
+  generators and their test files import it from there. Changed:
+  `domain/identifiers.py`, `simulation/metrics/generator.py`,
+  `simulation/logs/generator.py`, `tests/test_metric_generator.py`,
+  `tests/test_log_generator.py`.
+  - Historical intermediate result after the move: `pytest -q
+    tests/test_metric_generator.py tests/test_log_generator.py` 198 passed;
+    `pytest -q` 1708 passed.
+- **Regression test:** `sentinelops.simulation.metrics` added to the log
+  generator's forbidden imports, with the import scanner extended to
+  `from a import b` names and relative imports (+1 test).
+- **Final:** `pytest -q tests/test_log_generator.py` 104 passed; `pytest -q`
+  **1709 passed**; Ruff clean (66 files); `git diff --check` clean. The
+  verification table above shows these final values.
+
+## 2026-12-12 — M8.2: redis outage log planning and end-to-end run
+
+Environment unchanged (Python 3.13, pydantic 2.14.4, pytest 9.2.0, Ruff
+0.17.6). Commands run from `backend/` with `PYTHONDONTWRITEBYTECODE=1` and
+`-p no:cacheprovider`; `git diff --check` from the repository root.
+
+**Baseline before changes:** `pytest -q` 1709 passed (M8.1).
+
+**During implementation:**
+
+- `test_log_planner.py`, first run: 107 passed, 1 failed
+  (`test_background_needs_baseline_rates`). The test's partial baseline
+  omitted two services, so the planner reported a missing `request_rate_rps`
+  before the intended missing `error_rate`. Fixed in the test (all three
+  application services given `request_rate_rps` only). No production change.
+- `ruff check`: one import-order fix (auto) in `simulation/run.py` and one
+  E501 in `test_log_accounting.py` (line split). `ruff format` reformatted 5
+  test files written or edited in M8.2 (layout only).
+- Self-review: the first leakage self-test in `test_simulation_run.py`
+  checked `label in planted` directly, so it tested Python's `in`, not the
+  scan (the lesson already recorded in INTERVIEW_NOTES). Rewritten: one
+  `_hidden_labels_in` helper is used by every leakage check, the self-test
+  plants each of the 16 labels and calls it, and the label list is pinned.
+  46 → 62 tests in that file; suite 2039 → 2055. Not mutation-checked.
+
+**Per-file results:**
+
+| File | Result |
+|---|---|
+| `tests/test_log_profile.py` (new) | 50 passed |
+| `tests/test_log_accounting.py` (new) | 70 passed |
+| `tests/test_trace_identity.py` (new) | 20 passed |
+| `tests/test_log_planner.py` (new) | 108 passed |
+| `tests/test_observable_bundle.py` (new) | 23 passed |
+| `tests/test_simulation_run.py` (new) | 62 passed |
+| `tests/test_import_boundaries.py` (+7 cases) | 89 passed |
+| `tests/test_schema_label_leakage.py` (+6 cases, `ObservableEvidence`) | 98 passed |
+
+**Coverage highlights:** literal accounting values for the fixture
+(19,430/19,440, 14,390/14,400, totals 349,920 and 259,200, offsets
+[0, 15432, 30864, 138888] and [0, 20833, 41666, 187500] µs); partial outages
+(0.37, 0.5, 1/3) use the effect value once; off-grid start and early recovery
+(3,597 − 10, 7,193, 7,192); per-interval invariant individuals + summary =
+`N(b) − N(a)`; rate 10⁶/s accepted with distinct microsecond timestamps,
+1,000,001/s rejected; every rejection of decisions 10–13; budget checked
+before any spec is built; background counts per service; T7.3 log half (no
+`PoolTimeoutError`, no database or redis lines); leakage of labels and the
+ceiling; `SimulationRun` immutability and refusal by `TypeAdapter`, an
+arbitrary-types model, `json`, `asdict`, pickle, copy, deepcopy and `vars`;
+T5-style scans of the five `log_specs` modules; hash-seed subprocess tests
+(seeds 0, 1, 12345 for trace IDs; 0, 1, 4242 for the run bundle); loading
+an `ObservableEvidence` imports no `simulation` or `evaluation` module.
+
+**Fingerprints (asserted in `test_simulation_run.py`):**
+
+| Fingerprint | Value | Result |
+|---|---|---|
+| Healthy MET, `INC-A1B2C3` | `6d1b1f26884f49514982aaacfddcf1b6088ba8fd102ca41fdb89fd5c779820c6` | unchanged |
+| Redis MET, `INC-A1B2C3` | `93ff90ab7ede630be4c1e569de86e0b3ff02ad080cc3dc820134ed8aa6d3b78a` | unchanged |
+| Propagation JSON | `e5add893ed6467615d27b195b9805db22a26cb419bfafac6998646589817abaf` | unchanged |
+
+The run itself uses `INC-AB4B24`, so its MET JSON differs from the
+`INC-A1B2C3` fingerprint by the IDs only; the test checks the run's snapshots
+equal a direct `generate_metric_snapshots` call with the same inputs.
+
+**Final verification (latest verified result, 2026-12-12):**
+
+| Command | Result |
+|---|---|
+| `pytest -q` | **2055 passed** |
+| `ruff check .` | All checks passed! |
+| `ruff format --check .` | 80 files already formatted |
+| `git diff --check` | no output, exit 0 |
+
+**Counts:** 1709 + 333 (six new files) + 13 (new T1/T2 cases) = **2055**.
+Ruff files: 66 + 14 new = 80.
+
+## 2026-12-12 — M8.3: health-check evidence for the redis outage
+
+Environment unchanged. Commands run from `backend/` with
+`PYTHONDONTWRITEBYTECODE=1` and `-p no:cacheprovider`; Ruff with `--no-cache`;
+`git diff --check` from the repository root.
+
+**Baseline before changes:** `pytest -q` 2055 passed (M8.2).
+
+**During implementation:**
+
+- `test_health_generator.py`, first run: 57 passed, 1 failed. The hash-seed
+  test counted newlines (29 expected) but `print` adds a trailing one; fixed in
+  the test to count lines (30). No production change.
+- `test_health_planner.py`, first run: 61 passed, 1 failed. The test built an
+  empty `HealthyBaseline`, which the baseline model rejects; the test now uses a
+  baseline without the database. No production change.
+- A test-file edit script failed its uniqueness check (an import line also
+  occurs inside the subprocess script string) and wrote nothing; rerun with a
+  unique anchor.
+- `ruff check`: one import-order fix (auto) in `test_simulation_run.py`.
+  `ruff format` reformatted 5 files written or edited in M8.3 (layout only).
+
+**Per-file results:**
+
+| File | Result |
+|---|---|
+| `tests/test_health_generator.py` (new) | 58 passed |
+| `tests/test_health_planner.py` (new) | 62 passed |
+| `tests/test_observable_bundle.py` (+13) | 36 passed |
+| `tests/test_simulation_run.py` (+11) | 73 passed |
+| `tests/test_import_boundaries.py` (+2) | 91 passed |
+| `tests/test_schema_label_leakage.py` (unchanged; covers the new field) | 98 passed |
+| `tests/test_health_check.py`, `test_health_check_validation.py`, `test_health_enums.py` (unchanged) | 64, 29, 9 passed |
+
+**Health-check counts (fixture run, `INC-AB4B24`):** 425 = 25 rounds × 17;
+`HC-0001`–`HC-0425`; 76 `unhealthy`, 349 `healthy`; unhealthy rounds
+10:30–12:00 (19); database readiness `healthy` in all 25 rounds.
+
+**Fingerprints:**
+
+| Fingerprint | Value | Result |
+|---|---|---|
+| Healthy MET, `INC-A1B2C3` | `6d1b1f26884f49514982aaacfddcf1b6088ba8fd102ca41fdb89fd5c779820c6` | unchanged |
+| Redis MET, `INC-A1B2C3` | `93ff90ab7ede630be4c1e569de86e0b3ff02ad080cc3dc820134ed8aa6d3b78a` | unchanged |
+| Propagation JSON | `e5add893ed6467615d27b195b9805db22a26cb419bfafac6998646589817abaf` | unchanged |
+| Bundle without `health_checks` (= M8.2 bundle) | `2807a48cf422e10e8308e4c949559f521e5a2cb6553d3646e49036b691f9fbc5` | unchanged |
+| Health checks only (new) | `9d38b10d89eec3de71fa76a93247e7ca6697b8fa0cc1ffc9aeb412ba6ee78ef9` | recorded |
+| Full bundle (new) | `ff934320baedf7c1087aebcfcd7159cf64a7069cce1da2d5c820339bcc6db70a` | recorded; identical under `PYTHONHASHSEED` 0, 1, 4242 |
+
+All six are asserted in `tests/test_simulation_run.py`.
+
+**Final verification (latest verified result, 2026-12-12):**
+
+| Command | Result |
+|---|---|
+| `pytest -q` | **2201 passed** |
+| `ruff check .` | All checks passed! |
+| `ruff format --check .` | 87 files already formatted |
+| `git diff --check` | no output, exit 0 |
+
+**Counts:** 2055 + 58 + 62 + 13 + 11 + 2 = **2201**. Ruff files: 80 + 7 new
+(`health/__init__.py`, `health/generator.py`, `health_specs/__init__.py`,
+`health_specs/errors.py`, `health_specs/planner.py`, two test files) = 87.
+
+## 2026-12-12 — M8.3 audit corrections
+
+Same environment and flags as M8.3. **Baseline before changes:** 2201 passed.
+
+**During implementation:**
+
+- After the planner change, `test_health_planner.py`: 60 passed, 2 failed, both
+  expected: the tests asserted the planner emits readiness `unhealthy` at
+  utilisation 1.0, which correction 3 now rejects. They were rewritten as
+  described in IMPLEMENTATION_LOG (rule tested directly, per-sample wiring via a
+  spy rule, planner-level rejection).
+- `ruff check`: one import-order fix (auto) and one E501 in `planner.py`, fixed
+  by `ruff format` (layout only); 3 files reformatted.
+
+**Results:**
+
+| Command | Result |
+|---|---|
+| `pytest -q tests/test_health_planner.py` | 80 passed (62 before) |
+| `pytest -q tests/test_simulation_run.py` | 74 passed (73 before) |
+| `pytest -q` | **2220 passed** |
+| `ruff check .` | All checks passed! |
+| `ruff format --check .` | 87 files already formatted |
+| `git diff --check` | no output, exit 0 |
+
+**Fixture under `PYTHONHASHSEED` 0, 7, 99999:** 425 health checks, 76
+`unhealthy`, 349 `healthy`, 128 log events, 100 metric snapshots, identical in
+all three.
+
+**Fingerprints:** all unchanged: healthy MET `6d1b1f26…`, redis MET
+`93ff90ab…`, propagation `e5add893…`, bundle without health checks
+`2807a48c…`, health checks `9d38b10d…`, full bundle `ff934320…`.
+
+**Audit reproduction:** the audit's zero-hit-ratio probe (E6/E7 hit ratio 0,
+failing fraction 0.5, G5-consistent baseline) now raises `HealthPlanningError`
+("cannot be distinguished from a partial one") instead of producing 76
+`unhealthy` checks.
+
+**Counts:** of the two failing planner tests, one was replaced by the rule and
+spy tests and the other was renamed and now asserts rejection. Planner: 62 − 1
++ 19 new cases = 80; run: 73 + 1 = 74. Suite: 2201 + 18 + 1 = **2220**.

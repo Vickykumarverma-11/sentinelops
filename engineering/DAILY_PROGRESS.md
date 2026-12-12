@@ -506,3 +506,293 @@ developer approves.
 ### Next Milestone
 
 M7 (scenario fault parameters), after the developer approves.
+
+## 2026-12-05 — M7 Stage 2: Scenario Configuration Schema and Resolver
+
+### Completed
+
+- **Decisions:** M7 Stage 1 inspection approved; decisions recorded as ADR-013 D26–D31.
+- **Schema:** strict scenario configuration (edge overrides by E1–E7,
+  resources, per-scenario fallback protection, redis outage fault timing).
+  Every field is optional on `ScenarioDefinition`.
+- **Profile:** `propagation-profile-v1` (DOMAIN_MODEL §3.2 defaults plus pool size 100).
+- **Resolver:** `ResolvedScenarioConfig` and a deterministic resolver; nothing
+  is clamped.
+
+- **Tests:** 151 new; mutation check (9 broken versions, all caught).
+- **Results:** 1473 passed; Ruff clean; fingerprint unchanged; the
+  database-exhaustion fixture is unchanged.
+
+### Pending
+
+- Developer review of Stage 2 (not committed or pushed).
+- **Stage 3:**
+  - Little's-law propagation;
+  - redis outage effects;
+  - the protected fixture;
+  - the check that the profile matches the baseline.
+- **Stage 4:** T7.1, T7.2, T7.4–T7.6.
+- **Deferred:** T7.3, latency effects, full `GroundTruth`.
+
+### Next Milestone
+Stage 3: Little's-law propagation and Redis outage effects.
+M7 Stage 3, after review.
+
+## 2026-12-05 — M7 Stage 2 Review Corrections
+
+### Completed
+
+- **Duplicate keys:** the scenario loader rejects duplicate JSON keys at any
+  depth, naming the file, key and JSON path. Registration stays all-or-nothing.
+- **Direct construction:** `ResolvedScenarioConfig` built directly now checks
+  the profile name, the exact E1–E7 set with approved caller, callee and kind,
+  and the 6-hour window. The single edge definition is
+  `APPROVED_EDGE_ENDPOINTS`, and the profile is built from it.
+- **Tests:** 52 new (12 loader, 40 config); mutation check with each correction reverted.
+- **Results:** 1525 passed; Ruff clean; fingerprint unchanged.
+
+### Pending
+
+- Developer review of the corrections (not committed or pushed).
+- M7 Stage 3 after approval.
+
+## 2026-12-05 — M7 Stage 3: Redis Outage Propagation
+
+### Completed
+
+- **Decisions:** G1–G7 approved with clarifications; recorded in ADR-013.
+- **`simulation/propagation.py`:** fallback and added load per cache edge,
+  observed hit ratio, Little's-law connections, exact `Fraction` arithmetic,
+  open-ended effects for a fault to the window end. Rejects a missing fault, a
+  baseline that doesn't match, a pool at or over its limit, and a breached ceiling.
+- **Fixture:** `redis-outage-protected-fallback-01` (D29). The loader test now
+  expects two scenarios.
+- **Full outage:** +91.92 queries/s (340.8), 48 active connections, utilisation 0.48.
+- **Tests:** 60 new; 15 mutations all caught.
+- **Results:** 1585 passed; Ruff clean; healthy fingerprint unchanged; redis
+  run fingerprint recorded.
+
+### Pending
+
+- Independent review of Stage 3 (not committed or pushed).
+- **Stage 4:** T7.1, T7.2, T7.4–T7.6.
+- **Deferred:** T7.3, latency effects, full `GroundTruth`.
+- `PROJECT_OVERVIEW.md` and DOMAIN_MODEL §0 status are still out of date.
+
+## 2026-12-06 — M7 Stage 3 Close-out Audit and Documentation Sync
+
+### Completed
+
+- **Read-only close-out audit** of M7 Stages 2 and 3, with no files modified:
+  - G1–G7 match `simulation/propagation.py`.
+  - The healthy baseline enforces whole-number connection counts, active ≤ max,
+    and utilisation = active / max within 1e-9.
+  - Both fixtures are as approved; the database-exhaustion fixture is
+    identical to HEAD.
+  - 1585 tests pass, and the healthy, redis and propagation fingerprints
+    reproduce.
+- **Documentation synchronised** (docs only, no source, tests or fixtures changed):
+  - **ADR-013:** M7 migration row and D26 status updated; the missing "cache
+    edge without database edge is rejected" constraint recorded.
+  - **DOMAIN_MODEL:** header, amendment table, §0 status rows (simulator split
+    into verified rows; T5/T6 marked partial; T7 not started), the D26 note in
+    §3.2, and the "illustrative versus implemented" note in §3.2.1.
+  - **PROJECT_OVERVIEW:** M7 status and 1585 tests.
+  - **INTERVIEW_NOTES:** Stage 3 section.
+
+### Pending
+
+- Developer review, then the M7 Stage 2–3 commit. Nothing is staged or committed.
+  `main` is 3 commits ahead of `origin/main` (M4–M6 not pushed).
+- **Stage 4:** T7.1, T7.2, T7.4–T7.6.
+- **Deferred:** T7.3, latency effects, logs, health checks, full `GroundTruth`,
+  `SimulationOutput`, the cascade.
+- **Still open:** the investigation → diagnostics import decision.
+
+### Next Milestone
+
+M7 Stage 4 (T7), after the developer approves.
+
+## 2026-12-06 — M7 Stage 4: T7 Acceptance Tests (M7 complete)
+
+### Completed
+
+- **Plan:** the Stage 4 plan was approved with decisions 1–8 (test-only, derived
+  incident ID, pre-fault definition, narrow leakage check, record-versus-observation
+  consistency, no T5 expansion, M7 complete with T7.3 deferred, new test file).
+- **Tests:** `tests/test_protected_fallback_t7.py`, 20 tests: T7.1, T7.2,
+  T7.4–T7.6, consistency, determinism, leakage and fixture regression. They run
+  on the real fixture through the loader, resolver, propagation and generator.
+- **Mutation check:** 18 mutants in mirrored scratch copies, each with an
+  import sanity check. The six required mutants were all caught. Each new test
+  is tied to the mutants it catches, except the incident-ID wiring check and
+  the label scan (self-test only).
+- **Results:**
+  - 1605 passed (1585 + 20);
+  - Ruff clean, 63 files formatted;
+  - healthy, redis and propagation fingerprints unchanged;
+  - the database-exhaustion fixture is identical to HEAD;
+  - exactly two fixtures.
+- **Status:** **M7 complete**, with T7.3 deferred under D31. No production code changed.
+
+### Pending
+
+- Developer review, then the M7 Stages 2–4 commit. Nothing is staged.
+- **Follow-up outside M7:** extend the T5 static scan to `propagation.py` and the
+  rest of `simulation/`.
+- **Deferred:** T7.3 (with logs and health checks), latency effects, full
+  `GroundTruth`, `SimulationOutput`, the cascade, Q-M7.
+- **Still open:** the investigation → diagnostics import decision.
+
+## 2026-12-06 — M7 Stage 4 Review Corrections
+
+### Completed
+
+- **Tests** (`tests/test_protected_fallback_t7.py`, still 20 tests):
+  - the leakage scan is a shared helper, and its self-test now calls it and
+    pins the label list (F1);
+  - the ceiling-value check has explicit preconditions and a clearer docstring
+    (F2);
+  - the full-pool test sizes the pool from observed snapshots (F4);
+  - the equal-peak test checks every utilisation sample against the ceiling (F5).
+- **Journals:** harness wording (D1), self-test wording (D2), stale Stage 3
+  interview note (D3).
+- **Mutation check:** 11 mutants plus the unmutated copy, all as expected (see
+  TEST_RESULTS).
+- **Results:** 1605 passed; Ruff clean; no production or fixture change;
+  nothing staged.
+
+### Pending
+
+- Developer review, then the M7 Stages 2–4 commit.
+- Unchanged follow-ups and deferrals as in the Stage 4 entry.
+
+## 2026-12-07 — M8.1: Deterministic Log Evidence Generator
+
+### Completed
+
+- **Code:** new package `simulation/logs/` with `generator.py`:
+  - `LogEventSpec`, a frozen, extra-forbidding spec for one observable log line;
+  - `generate_log_events(...)`, which returns a tuple of `LogEvent` evidence.
+- **Reuse:** the spec's `message`, `error_type`, `trace_id` and `attributes`
+  types are taken from `LogEvent.model_fields`, so no domain rule is restated.
+  The six-hour limit comes from `domain.incident.MAX_INCIDENT_WINDOW`, and the
+  9,999 ID limit from `domain.identifiers`. The initial M8.1 change modified
+  no domain module (see the follow-up below).
+- **IDs:** `{incident_id}-LOG-0001` upwards, the same convention as MET.
+- **Determinism:** output is sorted by spec content, so every permutation of
+  the same specs gives identical events and IDs. Attribute keys are emitted in
+  sorted order (DOMAIN_MODEL §6.5). Duplicates are kept, each with its own ID.
+- **Tests:** `tests/test_log_generator.py`, 104 tests (including a regression
+  check that the log generator does not import `sentinelops.simulation.metrics`).
+- **Results:** 1709 passed (1605 + 104); Ruff clean, 66 files formatted.
+- **Follow-up (same day, after review):**
+  - `MAX_EVIDENCE_SEQUENCE` (9,999) moved from `simulation/metrics/generator.py`
+    to `domain/identifiers.py`. Both generators and both generator test files
+    now import it from there. The value and behaviour are unchanged.
+  - The log generator's forbidden-import test now includes
+    `sentinelops.simulation.metrics`, so the log generator cannot depend on the
+    metrics package again (+1 test).
+  - Files changed by the follow-up: `domain/identifiers.py`,
+    `simulation/metrics/generator.py`, `simulation/logs/generator.py`,
+    `tests/test_metric_generator.py`, `tests/test_log_generator.py`.
+  - Final result: 1709 passed. The suite showed 1708 after the move and before
+    the regression test.
+
+### Pending
+
+- Developer review. Nothing is staged or committed.
+- **Not part of M8.1:** scenario-specific log specs (e.g. `CacheUnavailableError`
+  for redis), wiring into a simulation run, health-check generation, T7.3,
+  full `GroundTruth`, `SimulationOutput`.
+
+## 2026-12-12 — M8.2: Redis Outage Log Planning and End-to-End Run
+
+### Completed
+
+- **Log planning** (`simulation/log_specs/`): a named profile
+  `log-profile-v1` (first 10 occurrences individual, 300 s summaries), exact
+  occurrence accounting, deterministic trace IDs and
+  `plan_cache_outage_logs`, which uses observable inputs only (metric effects,
+  healthy baseline, topology).
+- **Background summaries** carry aggregate request and error counts derived
+  from the healthy baseline; there are no individual background error events
+  and no invented error types, messages or trace IDs.
+- **Reject, never clamp:** request-rate and error-rate effects, duplicate or
+  mismatched fallback/cache-error effects, rates above 1,000,000/s and runs
+  over the 9,999 LOG ID budget are rejected.
+- **Observable/hidden boundary:** `ObservableEvidence` (`evidence/bundle.py`,
+  frozen, domain types only) and `SimulationRun` (`simulation/run.py`, a
+  genuinely immutable `__slots__` class that Pydantic, `json`, pickle and copy
+  refuse). `api` may no longer import `simulation.run` (T1).
+- **`run_cache_outage`** chains the existing stages; the fixture run gives 128
+  LOG events and metric snapshots identical to a direct generator call.
+- **Documented deviation:** N is a log profile parameter, not a scenario
+  parameter (DOMAIN_MODEL §3.3 note, ADR-014).
+- **Tests:** six new files (333 tests) plus 13 new T1/T2 cases; the log half of
+  T7.3 is now tested.
+- **Results:** 2055 passed; Ruff clean, 80 files formatted; `git diff --check`
+  clean; all three recorded fingerprints unchanged.
+
+### Pending
+
+- Developer review. Nothing is staged or committed.
+- **Not part of M8.2:** health-check generation (the readiness half of T7.3),
+  topology criticality validation, end-to-end trace correlation (no
+  caller/callee log pair exists in the redis outage), a scenario override for
+  N, other fault categories, the sealed evidence store, `GroundTruth` and
+  `SimulationOutput`.
+
+## 2026-12-12 — M8.3: Health-Check Evidence for the Redis Outage
+
+### Completed
+
+- **Generic generator** (`simulation/health/generator.py`): `HealthCheckSpec`
+  reuses `HealthCheckResult`'s field types and validator;
+  `generate_health_checks` rejects duplicates, checks the window, budget and
+  topology (`validate_health_check_topology`) and assigns `HC-0001`… in a
+  content-based order.
+- **Redis planner** (`simulation/health_specs/planner.py`): observable inputs
+  only; one round of 17 checks at every metric sampling time (300 s, window end
+  included). Full outage: redis liveness and readiness and both callers'
+  redis dependency checks `unhealthy`; everything else `healthy`; database
+  readiness derived from observable utilisation. Response times and details
+  are `None`.
+- **Domain decisions approved:** `service_id` means the observed service for
+  liveness/readiness (DOMAIN_MODEL §5.7 clarified); partial-outage health is
+  rejected and deferred.
+- **Bundle and run:** `ObservableEvidence.health_checks` (required);
+  `run_cache_outage` includes 425 health checks and rejects partial outages.
+- **T7.3 complete:** database readiness `healthy` at all 25 sampling times.
+- **Preserved:** metrics, the 128 log events, the three fingerprints and the
+  M8.2 bundle digest (with `health_checks` excluded).
+- **Results:** 2201 passed (+146); Ruff clean, 87 files formatted;
+  `git diff --check` clean.
+
+### Pending
+
+- Developer review. Nothing is staged or committed.
+- **Not part of M8.3:** partial-outage health, `degraded`/`unknown`
+  generation, response times, caller health classification, other categories,
+  `GroundTruth`, `SimulationOutput`, the sealed store, and the M8.2 audit
+  follow-ups listed in ADR-015.
+
+## 2026-12-12 — M8.3 Audit Corrections
+
+### Completed
+
+- **Zero baseline hit ratio rejected:** a partial outage with a baseline cache
+  hit ratio of 0 can no longer pass as a full outage (audit finding 1).
+- **Formula documented correctly:** full-outage detection needs a non-zero
+  baseline hit ratio; G2 is cited in ADR-013.
+- **Exhausted database rejected** in the redis planner; the exhaustion rule is
+  the separately tested `database_readiness` function, still used at every
+  sampling time.
+- **ADR-004** gained a dated M8.3 clarification for T7.3.
+- **Results:** 2220 passed; Ruff clean (87 files); `git diff --check` clean;
+  fixture output and all six fingerprints unchanged under three hash seeds.
+
+### Pending
+
+- Independent review and formal approval of M8.3. Nothing is staged or
+  committed.

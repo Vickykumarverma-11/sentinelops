@@ -1525,3 +1525,896 @@ reviewed by the developer before the next one began.
   to active-connections relationship.
 - **Still deferred:** Q-M7, T3 and T9, adding tool outputs to T2, duplicated
   numeric validation, and the `-0.0` serialization test.
+
+---
+
+## 2026-12-05 — M7 Stage 2: scenario configuration schema and resolver (ADR-013 D26–D31)
+
+Starting point: M6 committed as `bdafb88`, 1322 tests passing. M7 Stage 1
+(read-only inspection) was approved with decisions A1–A12, recorded as ADR-013
+D26–D31.
+
+**What was built:**
+
+- **`simulation/scenarios/config.py`** (new):
+  - **Input models:** `EdgeOverride` (any of request share, timeout and cache
+    hit ratio; at least one; explicit `null` rejected), `ResourcesOverride`,
+    `FallbackProtection`, `RedisOutageFault`.
+  - **Resolved value models:** `EdgeConfig` (caller, callee, kind and the three
+    values; a hit ratio only on cache edges) and `Resources`.
+  - **Edge IDs:** `EdgeId` E1–E7; non-string keys are rejected (the BUG-001 pattern).
+  - **Profile:** `PROPAGATION_PROFILE_V1`, named `propagation-profile-v1`: the
+    DOMAIN_MODEL §3.2 table and `db_connections_max` 100. It has no fallback
+    protection and no fault.
+  - **Error class:** `ScenarioConfigurationError` (ADR-004 R1).
+  - **Number checks:** every number is a finite int or float. `bool`, `str`,
+    `Decimal`, NaN, ±inf and ints too large for a float are rejected.
+  - **Ranges:** share and hit ratio in [0, 1]; timeout > 0; ceiling in (0, 1);
+    failing fraction in (0, 1]; `db_connections_max` a strict int ≥ 1.
+- **`simulation/scenarios/models.py`:** `ScenarioDefinition` gains optional
+  `baseline_profile` (default `propagation-profile-v1`; an unknown name is
+  rejected), `edges`, `resources`, `fallback_protection` and `fault`. New
+  checks, in the shared `validate_fault_settings`:
+  - a fault only for `redis_outage`;
+  - fallback protection only for `redis_outage`; a scenario file of another
+    category may not even contain a disabled block;
+  - the fault start in `[window_start, window_end)` and its end ≤ `window_end`;
+  - `edges` must be omitted rather than empty.
+- **`simulation/scenarios/resolver.py`** (new):
+  - **`ResolvedScenarioConfig`:** profile name, category, window, all 7 edges,
+    resources, fallback protection (disabled unless enabled) and fault (with an
+    explicit end, or `None`). All fields are required, and it re-checks the
+    shared rules.
+  - **`resolve_scenario_config`:**
+    - merges the profile and the overrides field by field;
+    - fills a missing fault end with `window_end`;
+    - turns a `ValidationError` (for example a hit ratio on a non-cache edge)
+      into a `ScenarioConfigurationError`;
+    - never clamps.
+- **`simulation/ground_truth.py`** (new):
+  - **`PropagationRecord`:** E6 and E7 records only, each with fallback
+    requests/s and added queries/s. Also total added queries/s (must equal the
+    sum within 1e-9), added active connections (strict int ≥ 0), peak
+    utilisation in [0, 1], and the optional ceiling. A peak above the ceiling
+    is rejected.
+  - **`GroundTruth`** itself is not implemented (D28). This module is its
+    future home (ADR-003).
+
+**One change during implementation:**
+
+- I first required a fault for every `redis_outage` scenario.
+- That rejected the scenarios in 9 existing `test_scenario_registry.py` tests.
+  Those tests use `redis_outage` without parameters, and the rule was not part
+  of the approved decisions.
+- I removed the rule instead of changing the tests. A fault is optional at this
+  stage.
+
+**Not changed:**
+
+- Generator, effects and healthy baseline.
+- The database-exhaustion fixture, checked against a literal copy of its content.
+- Metric contract, evidence models and the T2 leakage contract.
+- `ResolvedScenarioConfig` and `PropagationRecord` are simulation-side only. T1
+  already keeps diagnostics from importing them.
+
+**Not done in this stage:**
+
+- **Deferred to Stage 3:**
+  - propagation arithmetic, including Little's law (D26);
+  - the redis outage effects and the protected fixture;
+  - the check that a profile matches the healthy baseline it is used with.
+- **Deferred beyond M7:** DB and caller latency, logs, health checks,
+  thresholds and the cascade.
+
+**Tests:** `tests/test_scenario_config.py`, 151 tests. Mutation check on scratch
+copies (since deleted). Each broken version was caught:
+
+| Broken version | Failures |
+|---|---|
+| finite check removed | 2 |
+| empty override allowed | 1 |
+| enabled protection without a ceiling | 1 |
+| hit ratio on a non-cache edge | 5 |
+| fault window check removed | 2 |
+| overrides ignored | 13 |
+| fault end not filled | 24 |
+| record ceiling check removed | 1 |
+| profile value drift (E7 share 0.45) | 2 |
+
+**Result:** 1473 passed (1322 + 151). The generator fingerprint is unchanged.
+
+---
+
+## 2026-12-05 — M7 Stage 2 review corrections
+
+An independent review of Stage 2 found two mandatory gaps. Both were confirmed
+in a read-only check before fixing:
+
+- a duplicate JSON key was silently accepted, with the last value winning;
+- `ResolvedScenarioConfig` built directly accepted an unknown profile name and
+  an edge with a changed callee.
+
+**Correction 1, duplicate JSON keys** (`simulation/scenarios/loader.py`):
+
+- **Check:** new `check_no_duplicate_keys(raw_json)` parses with
+  `object_pairs_hook`, keeping every key/value pair, then walks the tree. The
+  first repeated key raises `DuplicateJsonKeyError` (a `ValueError`) naming the
+  key and its JSON path, for example `duplicate key 'timeout_ms' at $.edges.E7`.
+- **Order:** the loader runs the check before `ScenarioDefinition.model_validate_json`.
+- **Validation unchanged:** fixtures are still validated from the raw text in
+  Pydantic's strict JSON mode, so datetime strings and every other rule behave
+  as before.
+- **Errors:** the caught exceptions are listed explicitly (added:
+  `json.JSONDecodeError`, `DuplicateJsonKeyError`). They become the existing
+  `ScenarioFixtureError("Failed to load scenario fixture '<path>': ...")`.
+- **Unchanged behaviour:** registration is still all-or-nothing, and fixture
+  order is still sorted.
+
+**Correction 2, `ResolvedScenarioConfig` invariants:**
+
+- **`config.py`:**
+  - new `EdgeEndpoints` model and `APPROVED_EDGE_ENDPOINTS`, a read-only map from
+    E1–E7 to caller, callee and kind. It is the single production definition.
+  - `PROPAGATION_PROFILE_V1` is now built from it with `_profile_edge`. The
+    numeric values are unchanged, and the literal §3.2 table test still passes.
+  - `require_all_edges` now also checks each edge's caller, callee and kind
+    against the approved map, for both profiles and resolved configs.
+  - Keys outside E1–E7 already fail `EdgeId` validation.
+- **`models.py`:** new shared `validate_scenario_window` (non-empty, at most 6
+  hours), used by `ScenarioDefinition` and `ResolvedScenarioConfig`. Same rule
+  and messages as before.
+- **`resolver.py`:** `ResolvedScenarioConfig.profile` must name a known profile
+  (`known_profile_name`), and the window check enforces the 6-hour limit.
+- **Unchanged rules:** fault and fallback rules, and cache hit ratios only on
+  cache edges.
+
+**Why not use the domain `ServiceTopology`:** no production module defines the
+approved topology; only the test fixture `conftest.py` does. Tests check that
+`APPROVED_EDGE_ENDPOINTS` equals that fixture's dependencies, so the two cannot
+drift apart silently.
+
+**Tests:** additions only, no existing test changed.
+
+- **`test_scenario_loader.py`:** +12 tests.
+  - duplicate key at the top level, also with the same value;
+  - inside `fallback_protection` and `resources`;
+  - a duplicate edge ID;
+  - inside an edge override and inside `fault`;
+  - for each: the file path, key and JSON path are in the message, and the
+    cause is `DuplicateJsonKeyError`;
+  - a configured fixture still loads;
+  - no partial registration with valid fixtures present;
+  - paths inside arrays;
+  - equal keys in different objects are accepted;
+  - malformed JSON is still a load error.
+- **`test_scenario_config.py`:** +40 tests.
+  - unknown or malformed profile;
+  - an unexpected E8 edge, and each missing edge;
+  - wrong source, wrong target or wrong kind;
+  - a non-cache edge turned into a cache edge;
+  - a cache edge moved to another caller, and swapped E6/E7;
+  - a hit ratio on E1–E5, and a cache edge without a hit ratio;
+  - a window over 6 hours, empty or reversed, and exactly 6 hours accepted;
+  - fault and fallback rules still enforced;
+  - a profile with wrong endpoints rejected;
+  - the endpoint map is read-only and matches the approved topology;
+  - resolver output passes direct construction.
+
+**Mutation check** (scratch copies with each correction reverted, since
+deleted): every reverted correction was caught.
+
+| Reverted correction | Failures |
+|---|---|
+| duplicate check not called | 9 |
+| duplicates never detected | 9 |
+| resolved profile name unchecked | 2 |
+| endpoint check removed | 7 |
+| 6-hour limit dropped | 5 |
+
+**Not changed:**
+
+- The database-exhaustion fixture.
+- `domain/`, `evidence/` and `simulation/metrics/`.
+- The T2 leakage test.
+- No Stage 3 work.
+
+---
+
+## 2026-12-05 — M7 Stage 3: redis outage propagation (ADR-013 G1–G7)
+
+Starting point: Stage 2 and its review corrections (uncommitted), 1525 tests
+passing, healthy fingerprint `6d1b1f26…`. The developer approved G1–G7 with
+clarifications, recorded in ADR-013. The Stage 3 proposal text itself was not
+in the journals; the record is built from the approval's clarifications.
+
+**`simulation/propagation.py`** (new):
+
+- **`compute_redis_outage_propagation(config, baseline)`** returns
+  `RedisOutagePropagation(effects, record)`:
+  - `effects`: nine generic `MetricEffect`s (database `db_connections_active`,
+    `db_connection_utilisation`, `db_queries_per_s`; on order-service and
+    inventory-service `cache_hit_ratio`, `cache_connection_errors_per_s`,
+    `cache_fallback_requests_per_s`), ordered by service ID, then
+    `MetricName` order. No category or scenario label;
+  - `record`: the Stage 2 `PropagationRecord`.
+- **Order of checks:** argument types (`TypeError`); category is
+  `redis_outage`; a fault is present (G4); the baseline matches the
+  configuration (G5); the pool limit (G6); the enabled ceiling. Every
+  failure is a `ScenarioConfigurationError`, and nothing is clamped.
+- **`validate_baseline_matches_config(config, baseline)`** (G5), exact
+  fractions, no tolerance:
+  - request rates derived along sync_rpc edges (payment 36 = 120 × 0.30,
+    inventory 72 = 120 × 0.60); the entry point's rate comes from the baseline;
+  - each cache caller's hit ratio equals its edge's, and its fallback and
+    cache-error rates are 0;
+  - `db_connections_max` equals the resolved resources;
+  - `db_queries_per_s` equals the D22 total (248.88), and is positive.
+- **Arithmetic (G7):** `Fraction(repr(x))` for every configuration and
+  baseline float, so 0.30 is exactly 3/10; floats only at the model boundary.
+- **G3:** `end_at = None` when the fault ends at `window_end`, otherwise the
+  fault's own end.
+- **No numeric constants:** every number comes from the configuration or the
+  baseline. The existing scan for the literal 0.85 still passes.
+
+**Fixture:** `simulation/scenarios/redis_outage_protected_fallback/scenario.json`,
+`redis-outage-protected-fallback-01`, seed 1042, 10:00–12:00 UTC, fault from
+10:30 to the window end, failing fraction 1.0, ceiling 0.85 (D29). Edges and
+resources use the profile. Severity `sev3` and reporter `order-service` are my
+choices; D29 does not fix them.
+
+**Full-outage result:** E7 48.0 / 33.6, E6 64.8 / 58.32, +91.92 queries/s
+(340.8 total), `ceil(91.92 × 35 / 248.88) = 13` added connections, 48 active,
+utilisation 0.48 ≤ 0.85.
+
+**Other changes:**
+
+- `tests/test_scenario_loader.py`: the real-directory test now expects two
+  scenarios, in sorted order, with their seeds.
+- `simulation/scenarios/models.py`: docstring of `validate_fault_settings`
+  now points to G4. No rule changed.
+
+**Tests:** `tests/test_propagation.py`, 60 tests. Expected values are written
+literally. They cover the full and partial outages (G1, G2), exact values where
+floats would drift (G7), the final sample at `window_end` and why a half-open
+end would drop it (G3), missing fault and other categories (G4), every baseline
+and override mismatch including a 1e-7 difference (G5), the pool limit at 48/48,
+40 and 49 (G6), the ceiling at 0.47 and 0.48, the fixture content, the whole
+pipeline from fixture to snapshots, and output identical across hash seeds.
+
+**My own test mistakes, fixed before the final run:**
+
+- I assumed `72 × 0.90 × 0.90` drifts in float; it doesn't. The G7 guard test
+  now uses three products that do drift (33.6, 16.8, 0.525).
+- My first mutation harness put the scratch `src` on `PYTHONPATH`, but
+  pytest's `pythonpath = ["src"]` put the real `src` first, so every mutant
+  "passed". The harness now mirrors the repository layout in scratch, and a
+  sanity test confirmed the copy is the code under test.
+
+**Not changed:** the database-exhaustion fixture, the generator and effects,
+the healthy baseline, `domain/`, `evidence/`, T1 and T2.
+
+**Out of scope (unchanged):** `GroundTruth`, `SimulationOutput`, logs, health
+checks, noise, the cascade, latency effects, T7 (Stage 4).
+
+---
+
+## 2026-12-06 — M7 Stage 3 close-out audit and documentation synchronisation
+
+Documentation only. Starting point: M7 Stages 2 and 3 uncommitted on `main` at
+`bdafb88`, approved after source review.
+
+**Close-out audit (read-only, no files modified):**
+
+- **G1–G7 checked against `simulation/propagation.py`.** Each decision matches
+  the code.
+- **One implemented constraint was not in the ADR's list of implementation
+  choices:** a caller with a cache edge but no database edge is rejected.
+- **Healthy baseline guarantees.** `HealthyBaseline` validates each service with
+  the domain `MetricValues`, which enforces:
+  - whole-number `db_connections_active` and `db_connections_max`, with max ≥ 1;
+  - active ≤ max;
+  - `|utilisation − active / max| ≤ 1e-9`.
+- **Baseline test coverage.** Baseline-level tests cover a fractional active
+  count and active above max. A fractional maximum and a utilisation mismatch
+  are covered by the snapshot tests, which use the same validator, not by a
+  baseline-level test.
+- **Fixtures.** The database-exhaustion fixture is identical to HEAD. The redis
+  fixture matches D29.
+- **Reproduced results.** 1585 tests, Ruff, and the three fingerprints (see
+  TEST_RESULTS). The 15 Stage 3 mutation runs were not re-run.
+
+**Documentation changes:**
+
+- `engineering/ARCHITECTURE_DECISIONS.md` (ADR-013):
+  - D26 status now says it was implemented in M7 Stage 3.
+  - The missing cache-edge-without-database-edge constraint is added to the
+    implementation-choices list.
+  - The M7 migration row now records Stages 2 and 3 as implemented, Stage 4
+    not started, and the deferred items.
+  - G1–G7 and all other decisions are unchanged.
+- `docs/architecture/DOMAIN_MODEL.md`:
+  - Header references D26–D31 and G1–G7 and states which parts of the simulator
+    exist.
+  - Amendment table rows added for D26, D27–D31 and G1–G7.
+  - §0: the single "Simulator, scenarios, `GroundTruth`, T5–T7" row is replaced
+    by verified rows. T5 and T6 are recorded as **partial**: the static scan
+    covers the three metric-generation modules only, and the hash-seed tests
+    cover generator and propagation output, not canonical serialization.
+  - §3.2: the D26 Little's-law mapping replaces "decided with … M7".
+  - §3.2.1: a note marks the JSON as a historical sketch and tabulates the
+    differences from the implemented D27 schema (`propagation-profile-v1`,
+    `resources`, `fault`, no `health_thresholds`, duplicate-key rejection,
+    ceiling checked at propagation time).
+  - No contract, topology, propagation semantics, root cause or isolation rule
+    changed.
+- `engineering/PROJECT_OVERVIEW.md`: status now shows M7 Stages 2 and 3
+  implemented and uncommitted, Stage 4 not started, 1585 tests. New implemented
+  items for scenario configuration and redis outage propagation. "Not
+  implemented" now lists T7, other categories, latency, the cascade, full
+  `GroundTruth` and `SimulationOutput`. Goals and scope unchanged.
+- `engineering/INTERVIEW_NOTES.md`: Stage 3 section covering fallback versus
+  added queries, Little's law, `Fraction` arithmetic, the baseline/config check,
+  pool-exhaustion rejection, hidden record versus observable effects, and
+  determinism and mutation testing, with assumptions and limitations.
+- `engineering/DAILY_PROGRESS.md`, `engineering/TEST_RESULTS.md`: entries for
+  this date.
+
+**Not changed:** Python source, tests, fixtures, schemas, `AI_INVESTIGATOR.md`.
+No Stage 4 work.
+
+---
+
+## 2026-12-06 — M7 Stage 4: T7 protected redis fallback acceptance tests
+
+Test-only, as decided in the approved Stage 4 plan. Starting point: M7 Stages
+2 and 3 uncommitted on `main` at `bdafb88`; 1585 tests passing.
+
+**Decisions applied (Stage 4 plan, approved 2026-12-06):**
+
+1. Test-only. No production runner and no `SimulationOutput` (D28 still defers it).
+2. The incident ID comes from `generate_incident_id(scenario_id, seed)`
+   (DOMAIN_MODEL §5.3). For the fixture that is `INC-AB4B24`. The existing
+   fingerprints keep `INC-A1B2C3`.
+3. Pre-incident samples are the samples inside the window before the resolved
+   `fault.start_at`. Using the hidden fault start is legitimate in a test with
+   ground-truth access; it does not settle D24 question 4.
+4. A narrow content-leakage check on the observable snapshots.
+5. Record-versus-observation consistency checks.
+6. The T5 static scan is **not** extended. It is recorded as a follow-up.
+7. M7 is complete after Stage 4, with T7.3 deferred under D31.
+8. The new file is `backend/tests/test_protected_fallback_t7.py`.
+
+**`tests/test_protected_fallback_t7.py`** (new, 20 tests):
+
+- **Purpose.** This is the spec-named T7 acceptance test. `test_propagation.py`
+  (Stage 3) checks arithmetic and exact values at chosen times. T7 checks the
+  §3.5 properties over **every** sample of the run built from the real fixture,
+  through the loader, resolver, propagation and generator. Nothing about the
+  scenario is written into the tests: the ceiling and fault start come from the
+  resolved configuration, and callers come from the topology.
+- **Sample sets:**
+  - the window runs from `window_start` to the inclusive `window_end` (G3);
+  - pre-fault and outage sets are both non-empty and together cover every
+    sample time.
+- **T7.1:** for `db_queries_per_s` and `db_connections_active`, every outage
+  sample is strictly above the highest pre-fault sample.
+- **T7.2:**
+  - every database utilisation sample is ≤ the configured ceiling and < 1.0;
+  - a run whose pool equals its own peak active connections (ceiling lifted,
+    matching test baseline) is rejected through the loader path (G6), which is
+    why utilisation stays below 1.0.
+- **T7.4:**
+  - callers are application services with a cache dependency, derived from the
+    topology; each reports `cache_fallback_requests_per_s` > 0 in every outage
+    sample;
+  - the remaining application services (in the approved topology,
+    `payment-service`) report no fallback metric.
+- **T7.5:** the hidden record has positive added queries and connections,
+  positive per-edge fallback, the configured ceiling, and a peak ≤ the ceiling
+  and < 1.0.
+- **T7.6:** each case runs a modified copy of the fixture in a temporary
+  scenario directory through the loader:
+  - a ceiling one float step below the computed peak (`math.nextafter`) raises
+    `ScenarioConfigurationError`; the message contains "peak
+    db_connection_utilisation <peak> exceeds the configured ceiling" and the
+    ceiling;
+  - a ceiling exactly equal to the peak is accepted.
+- **Consistency:**
+  - observed outage query increase (exact decimal arithmetic, as G7) equals
+    `record.added_db_queries_per_s`;
+  - observed active-connection increase equals
+    `record.added_db_connections_active`;
+  - maximum observed utilisation equals `record.peak_db_connection_utilisation`.
+- **Determinism:** two in-process runs give equal snapshots (models and JSON)
+  and equal records.
+- **Leakage (narrow):**
+  - the serialized snapshots contain none of: the scenario ID, any
+    `FaultCategory` value, `fallback_protection`, `failing_fraction`, the
+    evidence-role values, or the expected-outcome values;
+  - no metric value equals the configured ceiling;
+  - a sync test ties the category list to `FaultCategory`;
+  - a self-test of the scan. *As first written it only tested Python's `in`
+    operator, not the scan; corrected after review (see the review-corrections
+    entry below).*
+- **Regression:** exactly two scenario fixtures load, in sorted order.
+- **T7.3:** not written (D31). The module docstring states the deferral.
+
+**Mutation check.** Run with a scratch harness. The mutant copies were deleted
+after each run. The harness script itself (`mutate_t7.py`) remains in the
+session scratchpad, outside the repository:
+
+- each mutant is a full copy of `backend/{src,tests,pyproject.toml}` and
+  `simulation/`, mirroring the repository layout;
+- pytest runs from the copy's `backend/`;
+- a scratch-only sanity test asserts that `propagation`, `ground_truth` and
+  `metric_registry` were imported from the copy;
+- the unmutated copy gave 21 passed (20 + sanity), and the sanity test passed in
+  every mutant run;
+- per-test results are in TEST_RESULTS.
+
+| Mutant | T7 tests that failed |
+|---|---|
+| M1a ceiling check disabled in propagation | T7.6 below-peak (the record validator still rejects, but with a different message) |
+| M1b ceiling check disabled in propagation and record | T7.6 below-peak |
+| M2 added connections forced to 0 | T7.1 active connections; T7.5 |
+| M3 caller fallback effects dropped | T7.4 every caller |
+| M4 fault end always explicit (G3 broken) | T7.1 both metrics; T7.4 every caller; both increase-consistency tests |
+| M5 effects start at `window_start` | T7.1 both metrics; both increase-consistency tests |
+| M6 pool limit `>=` → `>` | T7.2 full-utilisation rejection |
+| M7 record added connections + 1 | connection-consistency; T7.2 full-utilisation (incidental: the pool it builds moves by one) |
+| M8 observed queries use 2 × added load | query-consistency |
+| M9 record peak halved | max-utilisation consistency; both T7.6 tests |
+| M10 fallback metric without the cache condition | 17 errors and 1 failure, all at fixture setup (baseline incomplete): non-specific |
+| M10b as M10, plus a payment fallback baseline value | T7.4 no fallback metric on non-cache services |
+| M11 a third scenario fixture | exactly-two-fixtures |
+| M12 4 × connections with both ceiling checks disabled | T7.2 every sample; T7.5; T7.6 below-peak |
+| M13 final `window_end` sample dropped | sample-set coverage |
+| M14 random noise on the query value | determinism; query-consistency |
+| M15 fixture ceiling set to the peak (fixture-level, scratch copy) | ceiling-not-a-metric-value |
+| M16 an extra `FaultCategory` member | category sync |
+
+**Not shown by a production mutant:**
+
+- **Incident-ID test:** a wiring check of the test pipeline.
+- **Label scan:** no production change can add a label to a snapshot without
+  failing model validation (`extra="forbid"`). Its sensitivity is shown only by
+  the in-file self-test. *Correction (review, 2026-12-06): the original
+  self-test did not call the scan, so it showed nothing about it; the revised
+  self-test exercises the shared helper (see below).*
+
+**Limitations:**
+
+- The ceiling-value check compares values, so a legitimate configuration whose
+  ceiling equals the observed peak would also trip it (M15). It applies to the
+  real fixture, whose peak is below its ceiling. *After review, explicit
+  preconditions now report that case as a violated test assumption (see
+  below).*
+- The leakage check is a narrow slice of T3, not T3.
+- No production change was made. Some T7 assertions overlap Stage 3 tests;
+  this was accepted for a spec-named acceptance test.
+
+**Documentation:** DOMAIN_MODEL (header, §0 T5/T6 and T7 rows), ADR-013 (index,
+status table, M7 row), PROJECT_OVERVIEW, DAILY_PROGRESS, TEST_RESULTS,
+INTERVIEW_NOTES.
+
+**Not changed:** production Python code, fixtures, schemas, dependencies,
+`AI_INVESTIGATOR.md`.
+
+---
+
+## 2026-12-06 — M7 Stage 4 review corrections
+
+Test-only, plus journal wording. An independent review of Stage 4 gave
+"approval with minor corrections". The developer approved F1, F2, D1–D3 and
+the optional F4 and F5. Only `backend/tests/test_protected_fallback_t7.py`
+changed among code files; it still has 20 tests.
+
+**Test changes:**
+
+- **F1, leakage self-test.** The scan is now three shared helpers:
+  `_observable_payload`, `_forbidden_labels(scenario)` and
+  `_find_labels(payload, forbidden)`. `test_observable_snapshots_carry_no_scenario_labels`
+  uses them. `test_leakage_check_detects_a_planted_label` now:
+  - compares the scan's label list with an independently written expected set
+    (the scenario ID, every `FaultCategory` value from the enum, the two
+    configuration keys, the five evidence-role values and the two outcome
+    values), so a dropped label fails;
+  - checks the clean payload yields no labels;
+  - plants each expected label on its own and requires the shared helper to
+    report exactly that label, so a broken helper fails.
+- **F2, ceiling-value check.** The assertion is unchanged and still includes
+  utilisation (a clamp to the ceiling would show there). Two preconditions with
+  explicit messages come first: the record's peak differs from the ceiling, and
+  no healthy baseline value equals it. The docstring now says this is a narrow
+  value-based leakage and clamp check, not a general leakage guarantee (T3).
+- **F4, full-pool test.** The pool size is the maximum observed
+  `db_connections_active` in the snapshots, not the hidden record's added
+  connections. The unrelated last assertion
+  (`config.resources.database.db_connections_max > peak_active`) was removed.
+- **F5, equal-peak test.** Besides the exact-equality acceptance, every database
+  utilisation sample of the accepted run is ≤ the ceiling, and the maximum
+  equals it (T7.2 exercised exactly at the boundary).
+
+**Journal corrections:**
+
+- **D1:** the Stage 4 entry said the harness was deleted. The mutant copies
+  were deleted; the harness script `mutate_t7.py` remains in the session
+  scratchpad, outside the repository.
+- **D2:** the Stage 4 entries here, in TEST_RESULTS and in INTERVIEW_NOTES no
+  longer claim the original self-test showed the scan's sensitivity.
+- **D3:** INTERVIEW_NOTES Stage 3 "Not covered yet: test T7 (Stage 4)" now reads
+  "Not covered by Stage 3: test T7 (added in Stage 4)".
+
+**Mutation check.** A second scratch harness, `mutate_t7_corrections.py` (also
+in the session scratchpad, outside the repository), reuses the Stage 4 harness:
+mirrored copies, pytest run from the copy's `backend/`, and the import sanity
+test. Unmutated copy: 21 passed. Each copy was deleted after its run.
+
+| Mutant | T7 tests that failed |
+|---|---|
+| C1 `_find_labels` always returns `[]` | planted-label self-test |
+| C2a `"adversarial"` removed from the role constant | planted-label self-test |
+| C2b configuration keys dropped from the scan's list | planted-label self-test |
+| M1a ceiling check disabled in propagation | T7.6 below-peak |
+| M1b ceiling check disabled in propagation and record | T7.6 below-peak |
+| M12 4 × connections, both ceiling checks disabled | T7.2 every sample; T7.5; T7.6 below-peak |
+| C3 clamp to the ceiling instead of rejecting (with 4 × connections) | ceiling-value check (at its first precondition); connection consistency; T7.6 below-peak |
+| M15 fixture ceiling set to the peak | ceiling-value check (at its first precondition) |
+| M6 pool limit `>=` → `>` (full pool accepted) | T7.2 full-utilisation rejection |
+| M7 record added connections + 1 | connection consistency only; the full-pool test no longer depends on the record |
+| C4 observed active and utilisation one connection above the record | T7.6 equal-peak (`0.49 <= 0.48` fails, the new F5 assertion); max-utilisation consistency; connection consistency; T7.2 full-utilisation |
+
+**Notes:**
+
+- Under C3 and M15 the ceiling-value test fails at its precondition, because a
+  clamp also makes the record's peak equal the ceiling. The test still fails,
+  with a message that names the collision instead of "leak".
+- The label scan still has no production mutant; its sensitivity is now shown
+  by a self-test that calls the same helper.
+
+**Not changed:** production Python code, fixtures, schemas, dependencies,
+DOMAIN_MODEL, ADR-013, PROJECT_OVERVIEW, `AI_INVESTIGATOR.md`.
+
+## 2026-12-07 — M8.1: deterministic log evidence generator
+
+A generic generator that turns observable log specifications into `LogEvent`
+evidence. It has no scenario-specific or fault logic. Nothing calls it from a
+simulation run yet.
+
+**Files:**
+
+- `backend/src/sentinelops/simulation/logs/__init__.py` (new, empty)
+- `backend/src/sentinelops/simulation/logs/generator.py` (new)
+- `backend/tests/test_log_generator.py` (new, 104 tests)
+
+**Design:**
+
+- **`LogEventSpec`** (frozen, `extra="forbid"`): `service_id`, `timestamp`,
+  `level`, `message`, `error_type`, `trace_id`, `attributes`. It has no `id`
+  or `incident_id` (the generator assigns them) and no label fields.
+  - `service_id`, `timestamp` and `level` use the shared `ServiceId`,
+    `UtcDatetime` and `LogLevel` types.
+  - The other four field types are rebuilt from `LogEvent.model_fields`
+    (`Annotated[annotation, *metadata]`). The constraints are LogEvent's own
+    objects, and a test checks that they are equal. The default attributes are
+    an empty `MappingProxyType`, because Pydantic does not validate defaults.
+- **`generate_log_events(*, incident_id, window_start, window_end, topology, specs)`**,
+  keyword-only like the metric generator. It checks everything before building
+  any event:
+  - the incident ID (`IncidentId` adapter);
+  - the topology type;
+  - a UTC window with `start < end` and at most `MAX_INCIDENT_WINDOW` (6 h);
+  - specs that are a tuple or list of `LogEventSpec`. Sets, generators and
+    dicts are rejected, because sets would merge duplicates and generators can
+    only be read once;
+  - every service is in the topology;
+  - every timestamp is in `[window_start, window_end]` (inclusive);
+  - the count is ≤ `MAX_EVIDENCE_SEQUENCE` (9,999, imported from `domain.identifiers`, the
+    single shared definition).
+- **IDs:** `{incident_id}-LOG-{n:04d}` from 0001, in output order, using the
+  MET convention.
+- **Order:** `log_spec_sort_key` is a total order over content: timestamp,
+  service ID, level (enum declaration order), message, error type, trace ID
+  (missing values first), then attributes as canonical JSON with sorted keys.
+  Equal keys mean identical specs, so the stable sort makes output independent
+  of input order. Duplicates are kept and get distinct IDs.
+- **Attribute key order:** the first test run showed that `LogEvent` keeps
+  insertion order when it serialises. `{"a":1,"b":2}` and `{"b":2,"a":1}`
+  gave equal events but different JSON. The generator now passes attributes in
+  sorted key order, which matches the DOMAIN_MODEL §6.5 rule that mapping keys
+  are sorted. Keys and values are unchanged.
+- **Untrusted content:** messages and attribute values are passed through
+  verbatim. Nothing is parsed, stripped, escaped or executed.
+
+**Boundary:**
+
+- The generator imports only `domain`, `json` and `pydantic`. It does not
+  depend on the metric generator.
+- Static tests check that it does not import `scenarios`, `ground_truth`,
+  `propagation`, `simulation.metrics`, `random`, `os`, `subprocess`,
+  `importlib`, `pathlib`, `shutil` or `socket`, nor any of their submodules.
+  The import scan records `from a import b` as both `a` and `a.b` and resolves
+  relative imports, so `from sentinelops.simulation import metrics` and
+  `from ..metrics import generator` are caught too.
+- They also check that it calls no `eval`, `exec`, `compile`, `__import__` or
+  `open`, and no clock or UUID functions.
+
+**Architecture:** no ADR change and no DOMAIN_MODEL contract change. M8.1
+fills part of the "log generation" gap named in §6.1 and ADR-013 D31. T7.3 is
+still deferred: it also needs health-check generation and scenario-specific log
+specs. *(Audit correction I2, 2026-12-07: the DOMAIN_MODEL §0 status and header
+now record the generic log generator as implemented, with no contract change.)*
+
+**Not changed by the initial M8.1 change:** domain models, the metric
+generator, fixtures, schemas, dependencies, DOMAIN_MODEL, ADRs.
+
+**Follow-up (2026-12-07, after review): shared evidence sequence limit and
+metrics-independence regression test.**
+
+- `MAX_EVIDENCE_SEQUENCE = 9999` moved from `simulation/metrics/generator.py`
+  to `domain/identifiers.py`, next to the evidence ID pattern whose 4-digit
+  sequence it bounds. Before the move, the log generator imported the constant
+  from the metric generator. That made one independent evidence generator
+  depend on another. The value, ID format, generation, sorting and validation
+  are unchanged.
+- Both generators, `tests/test_metric_generator.py` and
+  `tests/test_log_generator.py` import the constant from `domain.identifiers`.
+  It has no other definition.
+- `tests/test_log_generator.py`:
+  - `sentinelops.simulation.metrics` was added to `_FORBIDDEN_MODULES`;
+  - `_imported_modules` was strengthened: `from a import b` is recorded as
+    both `a` and `a.b`, and relative imports are resolved against the
+    generator's package. This catches `from sentinelops.simulation import
+    metrics` and `from ..metrics import generator`. The scanner handled seven
+    import forms correctly when checked by hand; no in-suite self-test yet.
+- **Files changed by the follow-up:**
+  - `backend/src/sentinelops/domain/identifiers.py` (constant added);
+  - `backend/src/sentinelops/simulation/metrics/generator.py` (definition
+    removed, import added);
+  - `backend/src/sentinelops/simulation/logs/generator.py` (import source);
+  - `backend/tests/test_metric_generator.py` (import source);
+  - `backend/tests/test_log_generator.py` (import source, forbidden module,
+    scanner).
+- **Results:** 1708 passed after the move (historical); **1709 passed** after
+  the regression test (104 log generator tests).
+
+## 2026-12-12 — M8.2: redis outage log planning and end-to-end run (ADR-014)
+
+Scenario-specific log planning for `redis_outage`, an observable evidence
+bundle, and the first production pipeline from scenario to evidence. Decisions
+are recorded in ADR-014.
+
+**Files (new):**
+
+- `backend/src/sentinelops/simulation/log_specs/__init__.py` (empty)
+- `backend/src/sentinelops/simulation/log_specs/errors.py`: `LogPlanningError`
+- `backend/src/sentinelops/simulation/log_specs/profile.py`: `LogProfile`,
+  `LOG_PROFILE_V1`, `validate_profile_intervals`
+- `backend/src/sentinelops/simulation/log_specs/accounting.py`: `exact_rate`,
+  `require_supported_rate` (`MAX_OCCURRENCE_RATE` = 1,000,000/s),
+  `occurrences_before`, `occurrence_offset`, `summary_intervals`
+- `backend/src/sentinelops/simulation/log_specs/trace.py`: `RequestIdentity`,
+  `trace_id_for`, `require_unique_trace_ids`
+- `backend/src/sentinelops/simulation/log_specs/planner.py`:
+  `plan_cache_outage_logs`
+- `backend/src/sentinelops/evidence/bundle.py`: `ObservableEvidence`
+- `backend/src/sentinelops/simulation/run.py`: `SimulationRun`,
+  `validate_approved_topology`, `run_cache_outage`
+- Tests: `test_log_profile.py` (50), `test_log_accounting.py` (70),
+  `test_trace_identity.py` (20), `test_log_planner.py` (108),
+  `test_observable_bundle.py` (23), `test_simulation_run.py` (62)
+
+**Files (modified):**
+
+- `backend/tests/test_import_boundaries.py`: `simulation.run` added to the api
+  forbidden modules and the rule description; new cases `api-run-import`,
+  `api-run-from`, `api-run-from-parent`, `api-run-relative` (forbidden) and
+  `api-run-lookalike`, `api-bundle` (allowed). No existing case changed.
+- `backend/tests/test_schema_label_leakage.py`: `ObservableEvidence` added to
+  `COVERED_MODELS`; docstring scope updated.
+
+**Design:**
+
+- **Log profile.** `LogProfile` (frozen, strict ints, `extra="forbid"`):
+  `name`, `first_n_individual` (0–9,999), `summary_interval_s` and
+  `background_interval_s` (1–21,600). `log-profile-v1` = 10 / 300 / 300. Both
+  intervals must be whole multiples of the metric sampling interval
+  (`LogPlanningError` otherwise), so every summary boundary is a sample time.
+  N is not a scenario parameter (documented deviation from DOMAIN_MODEL §3.3).
+- **Accounting.** Rates are `Fraction(repr(value))` of the observable effect.
+  `N(t) = ceil(v·(t − s))` with exact microseconds; occurrence `k` at
+  `s + floor((k − 1)·10⁶ / v)` µs, so each timestamp falls in the interval that
+  counts it (tested for 2,000 ordinals at three rates). Intervals are
+  half-open, anchored at `window_start`, clipped to the effect span. Counts
+  telescope: individuals plus summary occurrences equal `N(e)` exactly.
+- **Cache fallback streams.** One per application service with a
+  `cache_fallback_requests_per_s` effect. The matching
+  `cache_connection_errors_per_s` effect must be identical (value, start, end);
+  it is a precondition, never a second count. The cache and database targets
+  come from the topology (exactly one of each). First N occurrences →
+  WARNING `CacheUnavailableError` with attributes `dependency`, `fallback` and a
+  trace ID. Each interval → WARNING summary at the interval end with
+  `occurrences` and `interval_start` (ISO, microseconds, `Z`), no trace ID;
+  zero-remainder summaries are omitted. An effect ending before `window_end`
+  adds one INFO "Cache reads succeeding again" at its end.
+- **Background.** One INFO "Periodic request summary" per application service
+  per background interval over the whole window, with `requests` and `errors`
+  counted by the same accounting from `request_rate_rps` and
+  `request_rate_rps × error_rate`. No error type, no trace ID, no individual
+  error events. Errors above requests in an interval are rejected.
+- **Rejections (never clamped):** effects on `request_rate_rps`/`error_rate`;
+  duplicate stream effects per service and metric; mismatched or one-sided
+  fallback/cache-error effects; effects on a service that is not an application
+  cache caller; a non-zero baseline fallback or cache-error rate; effects
+  starting outside or ending after the window; rates above 10⁶/s; missing
+  baseline metrics; more than 9,999 LOG IDs (counted before any
+  `LogEventSpec` is constructed); duplicate trace IDs.
+- **Trace identity.** `sha256("sentinelops-trace-v1" ␟ incident ␟ origin ␟
+  target ␟ ordinal)[:32]`, lowercase hex, valid for `LogEvent.trace_id`.
+  U+001F cannot occur in any field, so the hash input is unambiguous.
+- **`ObservableEvidence`.** Frozen, `extra="forbid"`, domain types only;
+  validates the window (non-empty, ≤ 6 h), incident ownership, inclusive
+  timestamps, unique IDs across both tuples, strictly increasing ID order.
+- **`SimulationRun`.** Final `__slots__` class holding one tuple; read-only
+  properties; `__setattr__` accepts only the first assignment (via
+  `super().__setattr__`, since the mutation-safety scan forbids
+  `object.__setattr__`); `__delattr__`, `__reduce_ex__` and subclassing raise;
+  `__repr__` shows only the incident ID.
+- **`run_cache_outage`.** Validates the topology against
+  `APPROVED_EDGE_ENDPOINTS` (endpoints, kind and service set; criticality
+  deferred) and the profile intervals, then resolve → propagate → incident ID →
+  `generate_metric_snapshots` → `plan_cache_outage_logs` →
+  `generate_log_events` → `ObservableEvidence` → `SimulationRun`. Every stage
+  is the existing, unchanged function.
+
+**Fixture run (`redis-outage-protected-fallback-01`, `INC-AB4B24`):** 128 LOG
+events: inventory 10 individual + 18 summaries (19,430 then 17 × 19,440 =
+349,920 in total), order 10 + 18 (14,390 then 17 × 14,400 = 259,200), 72
+background summaries (order 36,000 requests and 72 errors per 300 s), no
+recovery line. Metric snapshots equal a direct generator call.
+
+**Not changed:** scenario fixtures, the metric generator, propagation, the
+M8.1 log generator, domain models, baseline, existing tests' assertions.
+
+**Limitations:** redis outage only; no caller/callee log pair, so trace
+correlation is unit-tested only; no health checks, so the readiness half of
+T7.3 remains deferred; criticality not validated; no seal, canonical
+fingerprint, `GroundTruth` or `SimulationOutput`.
+
+## 2026-12-12 — M8.3: health-check evidence for the redis outage (ADR-015)
+
+Deterministic `HealthCheckResult` evidence for a full redis outage, added to
+the observable bundle of `run_cache_outage`. Decisions are in ADR-015,
+including domain decisions A (`service_id` meaning) and B (partial outages
+rejected, deferred).
+
+**Files (new):**
+
+- `backend/src/sentinelops/simulation/health/__init__.py` (empty)
+- `backend/src/sentinelops/simulation/health/generator.py`: `HealthCheckSpec`,
+  `health_check_identity`, `generate_health_checks` and the
+  `HealthCheckGenerationError` family
+- `backend/src/sentinelops/simulation/health_specs/__init__.py` (empty)
+- `backend/src/sentinelops/simulation/health_specs/errors.py`:
+  `HealthPlanningError`
+- `backend/src/sentinelops/simulation/health_specs/planner.py`:
+  `plan_cache_outage_health_checks`, `DB_EXHAUSTED_UTILISATION`
+- Tests: `test_health_generator.py` (58), `test_health_planner.py` (62)
+
+**Files (modified):**
+
+- `backend/src/sentinelops/evidence/bundle.py`: required
+  `health_checks: tuple[HealthCheckResult, ...]`, validated by the shared
+  `_check_items` (ownership, inclusive window, one ID set across MET/LOG/HC,
+  strict ID order).
+- `backend/src/sentinelops/simulation/run.py`: plans health checks right after
+  propagation (so a partial outage is rejected before anything is generated),
+  generates them after the logs and passes them to the bundle; docstrings.
+- `backend/tests/test_observable_bundle.py`: `_bundle` helper passes
+  `health_checks=()`; +13 tests. No assertion changed.
+- `backend/tests/test_simulation_run.py`: +11 tests; imports. No assertion
+  changed.
+- `backend/tests/test_import_boundaries.py`: +2 allowed cases
+  (`simulation.health` → `evidence.validation`, `simulation.health_specs` →
+  `simulation.metrics.generator`).
+
+**Design:**
+
+- **Generator.** `HealthCheckSpec` (frozen, `extra="forbid"`) takes
+  `target_service_id`, `response_time_ms` and `detail` types from
+  `HealthCheckResult.model_fields` and runs the domain's own
+  `HealthCheckResult.validate_check_fields` as its model validator, so no
+  domain rule is restated. `generate_health_checks` validates the incident ID,
+  topology type, window (≤ 6 h), specs (tuple or list only), inclusive
+  timestamps, duplicates (same timestamp, service, check type and target) and
+  the 9,999 budget before building any result; results are numbered
+  `HC-0001`… in identity order and each is checked with
+  `validate_health_check_topology` before the tuple is returned.
+  - *Note:* the topology validator needs a `HealthCheckResult`, so results are
+    built and then checked; nothing is returned unless every result passes.
+- **Planner.** Observable inputs only. Rounds at `sampling_timestamps(...)`.
+  The outage is the span of the cache callers' `cache_fallback_requests_per_s`
+  effects; every application service with a cache dependency must have a
+  fallback, a matching cache-error and a same-span `cache_hit_ratio` effect;
+  callers must share one span and one cache. Full outage = observed hit ratio
+  0.0; anything else is rejected as partial. Request-rate and error-rate
+  effects, effects on unknown services or outside the window, duplicate outage
+  effects and a zero fallback are rejected. Database readiness =
+  `unhealthy` iff the active (else baseline) `db_connection_utilisation` is
+  ≥ 1.0. The check count is computed and checked against 9,999 before any spec
+  is built.
+
+**Fixture run:** 425 health checks, `HC-0001`–`HC-0425`; 25 rounds × 17; 76
+`unhealthy` (rounds 10:30–12:00 × redis liveness, redis readiness, order →
+redis, inventory → redis) and 349 `healthy`. Database readiness `healthy` in
+all 25 rounds (T7.3).
+
+**Not changed:** domain models and validators, the metric and log
+generators, the M8.2 log planner, propagation, fixtures, baseline.
+
+## 2026-12-12 — M8.3 audit corrections (ADR-015)
+
+Corrections approved after the independent M8.3 audit. M8.3 remains pending
+formal approval.
+
+**Files changed:**
+
+- `backend/src/sentinelops/simulation/health_specs/planner.py`
+- `backend/tests/test_health_planner.py`
+- `backend/tests/test_simulation_run.py`
+- `engineering/ARCHITECTURE_DECISIONS.md` (ADR-004 status clarification;
+  ADR-015 decision B wording and audit-corrections block)
+- `docs/architecture/DOMAIN_MODEL.md` (§0 health row and §5.7 generation note,
+  so they do not contradict the new rejections)
+- `engineering/IMPLEMENTATION_LOG.md`, `TEST_RESULTS.md`, `DAILY_PROGRESS.md`
+
+**Corrections:**
+
+1. **Zero baseline hit ratio (audit finding 1, Medium).** `_outage` now takes
+   the baseline and rejects (`HealthPlanningError`) any affected cache caller
+   whose baseline `cache_hit_ratio` is exactly 0 or missing, before the
+   observed-hit-ratio check. With `h = 0`, ADR-013 G2 gives an observed hit
+   ratio of 0 for every failing fraction, so a full outage cannot be told from
+   a partial one. Previously a valid configuration (E6/E7 hit ratio 0, a
+   G5-consistent baseline with database queries 340.8) and a 50 % outage were
+   reported as a full outage. Propagation and fixtures are unchanged.
+2. **Documentation of the formula (finding 2).** The planner docstring and
+   ADR-015 decision B now state that `(1 − f) × h = 0` identifies a full outage
+   only when `h > 0`, explain the zero-baseline ambiguity and its rejection,
+   and cite G2 in ADR-013 instead of DOMAIN_MODEL §3.2.
+3. **Database readiness consistency (finding 3).** The exhaustion rule is now
+   the public function `database_readiness(utilisation)` (`unhealthy` iff
+   ≥ 1.0; `TypeError` for non-numbers), called by the planner at every sampling
+   time. New `_reject_exhausted_databases` rejects any database utilisation
+   ≥ 1.0 in the baseline or in any effect (even one active only between
+   sampling times) before planning, because the redis matrix would otherwise
+   pair readiness `unhealthy` with healthy dependency checks on the database,
+   which DOMAIN_MODEL §3.4 rules out; a protected redis run cannot reach it
+   (ADR-013 G6, §3.5 ceiling). Baseline lookups share one helper,
+   `_baseline_metric`.
+4. **ADR-004 (finding 4).** A dated M8.3 clarification under its T7 status; the
+   original deferred status is kept.
+
+**Test changes (`test_health_planner.py`):**
+
+- Two tests asserted the planner *emits* readiness `unhealthy` at utilisation
+  1.0, the behaviour correction 3 removes. Their intent is kept:
+  - the rule's classification is tested directly
+    (`test_database_readiness_rule_classifies_exhaustion`, 6 cases including
+    1.0 → `unhealthy`; `test_database_readiness_rule_rejects_non_numbers`);
+  - the planner's per-sample wiring (active effect, else baseline, half-open
+    end) is tested with a spy rule at utilisation 0.6
+    (`test_planner_feeds_each_sample_utilisation_to_the_readiness_rule`);
+  - the two planner-level cases now assert rejection
+    (`test_exhausted_utilisation_effect_is_rejected` [1.0, 1.25],
+    `test_exhausted_baseline_utilisation_is_rejected`).
+- New: `test_exhausted_utilisation_effect_between_samples_is_rejected`,
+  `test_zero_hit_ratio_partial_outage_looks_like_a_full_outage` (precondition:
+  hit ratio 0, fallback 32.4), `test_zero_baseline_hit_ratio_is_rejected`
+  [0.5, 1.0], `test_zero_hit_ratio_on_one_caller_is_rejected`,
+  `test_missing_baseline_hit_ratio_is_rejected`,
+  `test_default_baseline_full_outage_is_still_accepted`.
+- `test_simulation_run.py`: `test_zero_baseline_hit_ratio_partial_outage_run_is_rejected`.
+
+**Fixture:** unchanged: 425 health checks (76 `unhealthy`, 349 `healthy`),
+128 log events, 100 metric snapshots, all six fingerprints.

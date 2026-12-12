@@ -16,7 +16,7 @@ from datetime import datetime, timedelta
 from pydantic import TypeAdapter
 
 from sentinelops.domain.datetimes import UtcDatetime
-from sentinelops.domain.identifiers import IncidentId
+from sentinelops.domain.identifiers import MAX_EVIDENCE_SEQUENCE, IncidentId
 from sentinelops.domain.metric_snapshot import MetricSnapshot
 from sentinelops.domain.topology import ServiceTopology
 from sentinelops.evidence.validation import (
@@ -33,9 +33,6 @@ from sentinelops.simulation.metrics.effects import (
 )
 
 DEFAULT_SAMPLING_INTERVAL = timedelta(minutes=5)
-
-# Evidence IDs end in a 4-digit sequence number (DOMAIN_MODEL.md §5.5–5.7).
-MAX_EVIDENCE_SEQUENCE = 9999
 
 _INCIDENT_ID_ADAPTER: TypeAdapter[str] = TypeAdapter(IncidentId)
 _UTC_DATETIME_ADAPTER: TypeAdapter[datetime] = TypeAdapter(UtcDatetime)
