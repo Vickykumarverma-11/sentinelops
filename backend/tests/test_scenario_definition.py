@@ -5,6 +5,7 @@ from pydantic import ValidationError
 
 from sentinelops.domain.enums import Severity
 from sentinelops.simulation.scenarios.models import (
+    ExpectedOutcome,
     FaultCategory,
     ScenarioDefinition,
 )
@@ -23,6 +24,9 @@ def make_scenario(**overrides):
         "window_start": START,
         "window_end": START + timedelta(hours=2),
         "fault_category": FaultCategory.DATABASE_CONNECTION_EXHAUSTION,
+        "incident_title": "Request failures on order-service",
+        "detected_at": START + timedelta(minutes=30),
+        "expected_outcome": ExpectedOutcome.DIAGNOSE,
     }
     data.update(overrides)
     return ScenarioDefinition(**data)

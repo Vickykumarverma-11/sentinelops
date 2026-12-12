@@ -2418,3 +2418,638 @@ formal approval.
 
 **Fixture:** unchanged: 425 health checks (76 `unhealthy`, 349 `healthy`),
 128 log events, 100 metric snapshots, all six fingerprints.
+
+## 2026-12-12 — S1: RootCause domain model (next milestone, stage 1 only)
+
+Stage S1 of the proposed simulation-output milestone. The milestone itself is
+not complete; S2–S9 have not started. Baseline: `main` at `5c8f80d`, clean tree.
+
+**Files:**
+
+- `backend/src/sentinelops/domain/root_cause.py` (new): `RootCauseCategory`,
+  `RootCause`, `validate_root_cause_component`.
+- `backend/src/sentinelops/domain/errors.py` (modified, appended only):
+  `RootCauseTopologyError(DomainError)` with `category` and `component_id`
+  attributes; subclasses `UnknownRootCauseComponentError` and
+  `IncompatibleRootCauseComponentError`.
+- `backend/tests/test_root_cause.py` (new, 75 tests).
+
+**Design:**
+
+- `RootCauseCategory` is a `StrEnum` with the same member names and values as
+  the simulation's `FaultCategory`. It is declared again in `domain` because
+  `domain` may not import `simulation` (§2.2, T1); a test compares the two.
+  `FaultCategory` is unchanged.
+- `RootCause`: frozen, `extra="forbid"`, `component_id: ServiceId` (already
+  strict). `category` is `Annotated[RootCauseCategory, Strict()]`: lax enum
+  validation would accept `"redis_outage"`, `b"redis_outage"` (the BUG-001
+  class) or a `FaultCategory` member and convert them. JSON input still accepts
+  the string value. This is stricter than the existing domain enum fields
+  (`Severity`, `HealthStatus`, …), which remain lax and unchanged.
+- `validate_root_cause_component(root_cause, topology)` applies the §5.4 /
+  ADR-005 table literally: `database_connection_exhaustion` → kind `database`,
+  `redis_outage` → kind `cache`, `application_latency_regression` → kind
+  `application`, `payment_service_failure` → the service `payment-service`
+  (identified by ID only; §5.4 states no kind for it, so none is checked).
+  Order: `TypeError` for a wrong `root_cause` or `topology` type (no duck
+  typing), then `UnknownRootCauseComponentError`, then
+  `IncompatibleRootCauseComponentError`. It lives in `domain` (it needs only
+  `domain.topology`), not in `evidence/validation.py`.
+- Not added to the T2 schema-leakage coverage: `RootCause` carries category
+  values by design and is not evidence.
+
+**Not changed:** scenario files, `ScenarioDefinition`, `ResolvedScenarioConfig`,
+generators, `ObservableEvidence`, import rules, fingerprints.
+`docs/architecture/DOMAIN_MODEL.md` §0 still lists `RootCause` as "Not
+implemented"; it was outside S1's permitted documentation and is left for the
+milestone's documentation stage.
+
+**S1 test results** (from `backend/`, `PYTHONDONTWRITEBYTECODE=1 … -p no:cacheprovider`):
+
+| Command | Result |
+|---|---|
+| `pytest -q tests/test_root_cause.py` | 75 passed |
+| `pytest -q` on the topology, service, health-enum, health-check and metric topology validation, import-boundary, schema-leakage, mutation-safety and fault-category tests | 378 passed |
+| `pytest -q` | **2295 passed** (2220 + 75) |
+| `ruff check .` | All checks passed! |
+| `ruff format --check .` | first run: `tests/test_root_cause.py` needed one line joined; after `ruff format` on that file, 89 files already formatted |
+| `git diff --check` | clean |
+
+Fixture bundle digests under `PYTHONHASHSEED` 0, 7 and 99999 are unchanged
+(`2807a48c…`, `9d38b10d…`, `ff934320…`); the other three fingerprints are
+asserted by the full suite.
+
+## 2026-12-12 — S2: Canonical evidence serialization
+
+Stage S2 as numbered in the S2 request (the earlier proposal listed canonical
+serialization as S3 and scenario metadata as S2; the two are independent).
+Pure serialization only: no envelope, store or fixture file. S1 is still
+uncommitted and was not changed.
+
+**Files:**
+
+- `backend/src/sentinelops/evidence/canonical.py` (new):
+  `canonical_bytes(value) -> bytes`, `fingerprint(value) -> str`
+  (`__all__` is exactly these two). Standard library only (`hashlib`, `json`,
+  `math`, `datetime`, `enum`); `evidence` still imports nothing from
+  `simulation` (T1).
+- `backend/tests/test_canonical.py` (new, 103 tests).
+
+**Behaviour (DOMAIN_MODEL.md §6.5):**
+
+- Allow-list, checked by exact type (subclasses rejected): `None`, `bool`
+  (before `int`), `int`, finite `float`, `StrEnum` member (its value; before
+  `str`), `str`, `datetime`, `dict` with `str` or `StrEnum` keys, `list`,
+  `tuple`. Everything else raises `TypeError` naming the location, e.g.
+  `$["values"]["a"][2]: unsupported type builtins.bytes`; this includes
+  `MappingProxyType`, `OrderedDict`, `defaultdict`, `NamedTuple`, `IntEnum`,
+  plain `Enum`, `Decimal`, `date`, `set` and Pydantic models. Nothing is
+  stringified and `repr()` is never used for output.
+- Floats: `float.__repr__` via `json` (shortest round trip, e.g. `248.88`,
+  `0.30000000000000004`, `1e+16`); `-0.0` → `0.0`; NaN and ±inf raise
+  `ValueError`.
+- Datetimes: aware with a UTC offset of exactly zero (the `ensure_utc` rule;
+  `timezone(timedelta(0))` is accepted), formatted
+  `YYYY-MM-DDTHH:MM:SS.ffffffZ` from the fields, with a 4-digit year; naive or
+  non-zero offsets raise `ValueError`.
+- JSON: `sort_keys=True`, `separators=(",", ":")`, `ensure_ascii=False`,
+  `allow_nan=False`, UTF-8. Reference cycles raise `ValueError`.
+- `fingerprint` = `hashlib.sha256(canonical_bytes(value)).hexdigest()`.
+- **Risk R8 (spike result):** every fixture evidence item (100 metric
+  snapshots, 128 log events, 425 health checks) serialises from
+  `model_dump(mode="python")`, because the domain serializers already return
+  plain dicts for the read-only mappings; the live `MappingProxyType` itself is
+  rejected. No tuple-of-pairs fallback is needed.
+- A key-collision check (StrEnum key vs equal `str` key) was written and then
+  removed during testing: Python already treats the two as one dictionary key,
+  so the check could never fire.
+
+**Test results** (from `backend/`, `PYTHONDONTWRITEBYTECODE=1 … -p no:cacheprovider`):
+
+| Command | Result |
+|---|---|
+| `pytest -q tests/test_canonical.py` | first run: failures in the naive-datetime, non-finite-float and custom-object tests, which expected `$.a`-style error paths while the code writes `$["a"]` (totals not captured); after fixing those tests: 2 failed, 101 passed (the unreachable collision test, and a `MappingProxyType` vs `mappingproxy` name match); after removing the dead check and fixing the match: **103 passed** |
+| `pytest -q` on the observable-bundle, log-event, metric-snapshot, health-check, simulation-run, import-boundary, schema-leakage and mutation-safety tests | 706 passed |
+| `pytest -q` | **2398 passed** (2295 + 103) |
+| `ruff check .` | All checks passed! (one unused import in the new test fixed first) |
+| `ruff format --check .` | 91 files already formatted (new files formatted with `ruff format`) |
+| `git diff --check` | clean |
+
+All six existing fingerprints are unchanged: healthy MET `6d1b1f26…`, redis
+MET `93ff90ab…`, propagation `e5add893…` (recomputed), and bundle without
+health checks `2807a48c…`, health checks `9d38b10d…`, full bundle `ff934320…`
+(recomputed under `PYTHONHASHSEED` 0, 7, 99999); all six are also asserted in
+`test_simulation_run.py`.
+
+## 2026-12-12 — S3: EvidenceStore and SealedEvidenceStore
+
+Builder and sealed store only: no loader, fixture file, `GroundTruth` or
+`SimulationOutput`. S1 and S2 are uncommitted and were not changed (S1's
+`errors.py` gained one more class, appended).
+
+**Files:**
+
+- `backend/src/sentinelops/evidence/store.py` (new).
+- `backend/src/sentinelops/evidence/validation.py` (modified):
+  `validate_log_event_topology(event, topology)`: `TypeError` for wrong types,
+  `UnknownLogEventServiceError` if the service is not in the topology.
+- `backend/src/sentinelops/domain/errors.py` (modified, appended):
+  `UnknownLogEventServiceError(DomainError)` with `service_id`.
+- `backend/tests/test_evidence_store.py` (new, 98 tests).
+
+**API:**
+
+- `EvidenceStore(*, incident, topology)`: `type(incident) is Incident`, status
+  `open` (else `InvalidStoreIncidentError`), `type(topology) is
+  ServiceTopology`, `reported_service_id` in the topology (else
+  `InvalidStoreIncidentError`). `__slots__`, final, no attribute assignment or
+  deletion, not picklable or copyable. Read-only: `incident`, `len()`.
+- `add(item)`: sealed check first (`EvidenceStoreSealedError`); then
+  `type(item)` exactly `MetricSnapshot`, `LogEvent` or `HealthCheckResult`
+  (`TypeError` otherwise, including subclasses and the `Evidence` base); then
+  `EvidenceRejectedError` (with `evidence_id`) for a foreign incident, a
+  timestamp outside the inclusive window or a duplicate ID (one ID set for all
+  types); then the topology validator for the type
+  (`validate_metric_snapshot_topology`, `validate_log_event_topology`,
+  `validate_health_check_topology`). The item is stored only after every check.
+- `seal()`: sorts by ID, builds `ObservableEvidence` (its validation re-checks
+  ownership, window, uniqueness and order), encodes the envelope, and returns a
+  new `SealedEvidenceStore`; only then is the builder marked sealed, so a
+  failed seal leaves it open. Later `add`/`seal` raise
+  `EvidenceStoreSealedError`.
+- `SealedEvidenceStore`: final `__slots__` class, created only by `seal()`
+  (a private token; direct construction raises `TypeError`, a second
+  `__init__` raises `AttributeError`). Accessors: `incident`, `observable`,
+  `metric_snapshots`, `log_events`, `health_checks`, `evidence_ids` (sorted),
+  `get(evidence_id)`, `fingerprint`, `canonical_bytes()`, `verify()`.
+  Setting or deleting attributes, subclassing, pickling (`__reduce__`,
+  `__reduce_ex__`), `copy`, `deepcopy` and `__getstate__` all raise.
+- Errors: `EvidenceStoreError(DomainError)` with subclasses
+  `EvidenceStoreSealedError`, `InvalidStoreIncidentError`,
+  `EvidenceRejectedError`, `EvidenceIntegrityError`.
+- Beyond the requested accessors: `observable` and `evidence_ids` (read-only)
+  on the sealed store, and `incident`/`len()` on the builder.
+
+**Envelope** (§6.5): `canonical_bytes({"schema_version": 1, "incident":
+incident.model_dump(mode="python"), "evidence": [item.model_dump(mode="python")
+for item in sorted by ID]})`. With sorted keys the bytes read
+`{"evidence":[…],"incident":{…},"schema_version":1}`. S2's encoder is used
+unchanged.
+
+**verify():** checks that each collection of the live `ObservableEvidence`
+still holds the same objects (identity) in the sealed order and that the ID
+index matches, then re-encodes the live incident and evidence and compares
+bytes and fingerprint with the recorded ones. Raises `EvidenceIntegrityError`
+(also when the live content can no longer be encoded); returns `None`
+otherwise. Tested against: `object.__setattr__` on evidence fields, a
+timestamp and the incident title; writes through to the dict behind
+`MetricSnapshot.values` and `LogEvent.attributes`; replacing, reordering or
+swapping an equal copy into a collection; an unencodable value.
+
+**Fixture store fingerprint (regression pin, new):**
+`3dd2dd35319695c40b8fd22fc2e8b42cbc29f5e7a5dc27ca6b9517a56b2a523a` for the 653
+fixture items with the test incident (title "Elevated response times on
+order-service", sev3, reported by order-service, detected 10:35). Identical
+under `PYTHONHASHSEED` 0, 7, 99999 with seed-dependent insertion order. It
+depends on that test incident, which is not yet a scenario field (later stage).
+
+**Test results** (from `backend/`, `PYTHONDONTWRITEBYTECODE=1 … -p no:cacheprovider`):
+
+| Command | Result |
+|---|---|
+| `pytest -q tests/test_evidence_store.py` | first run: 3 failed, 95 passed: the fingerprint pin was a deliberate placeholder; the hash-seed script put unhashable models in a `set`; `verify()` missed a reordered collection because it re-sorted the live items (code fixed to compare the sealed order). Second run: 2 failed (pin, and the script still waiting for it); after pinning: **98 passed**, with one expected Pydantic serializer warning in the unencodable-value case, now filtered in that test |
+| `pytest -q` on canonical, root cause, observable bundle, log event, metric snapshot (+ topology), health check (+ validation), incident, topology, simulation run, import boundaries, schema leakage and mutation safety tests | 1099 passed |
+| `pytest -q` | **2496 passed** (2398 + 98) |
+| `ruff check .` | All checks passed! (one long line in the test script fixed first) |
+| `ruff format --check .` | 93 files already formatted |
+| `git diff --check` | clean |
+
+Six existing fingerprints unchanged: healthy MET `6d1b1f26…`, redis MET
+`93ff90ab…`, propagation `e5add893…`; bundle without health checks
+`2807a48c…`, health checks `9d38b10d…`, full bundle `ff934320…` under
+`PYTHONHASHSEED` 0, 7, 99999 (all also asserted in `test_simulation_run.py`).
+`ObservableEvidence` and `SimulationRun` are unchanged.
+
+## 2026-12-12 — S4: load_sealed_store
+
+Strict loader only. No `GroundTruth`, labelling, `SimulationOutput`, scenario
+change or committed fixture file. S1–S3 are uncommitted and unchanged (no S1–S3
+file was edited in S4).
+
+**Files:**
+
+- `backend/src/sentinelops/evidence/loader.py` (new): `load_sealed_store(data,
+  *, topology) -> SealedEvidenceStore` and `EvidenceLoadError`
+  (`EvidenceStoreError` → `DomainError`). Imports only `domain` and `evidence`.
+- `backend/tests/test_evidence_loader.py` (new, 126 tests).
+
+**Behaviour:**
+
+1. `TypeError` unless `type(data) is bytes` (no `str`, `bytearray`,
+   `memoryview`) and `type(topology) is ServiceTopology`.
+2. Parse: non-empty; strict UTF-8 decode; `json.loads` with a duplicate-key
+   hook (every nesting level), `parse_constant` rejecting `NaN`/`Infinity`/
+   `-Infinity` and `parse_float` rejecting literals that overflow (`1e400`);
+   too-deep nesting is reported as a load error.
+3. Envelope: a JSON object with exactly `schema_version`, `incident`,
+   `evidence`; `schema_version` must be `type(...) is int` and `== 1` (so `true`
+   and `1.0` are rejected); `incident` an object; `evidence` an array of
+   objects.
+4. Models: incident and evidence are rebuilt with
+   `Model.model_validate_json(json.dumps(item))`. JSON mode is required: the
+   domain datetimes are `Strict()` and accept strings only from JSON. The
+   evidence model is chosen from the ID segment (`MET`, `LOG`, `HC`; anything
+   else, a missing or non-string ID is rejected) and must agree with the rebuilt
+   model's type, `EVIDENCE_TYPE` and ID. A body that does not fit the model its
+   ID names (e.g. a health check relabelled `LOG`) fails model validation.
+5. Builder path: `EvidenceStore(incident, topology)`, `add()` for each item in
+   input order, `seal()`. No second validation implementation. Domain,
+   Pydantic and `ValueError` failures here become `EvidenceLoadError` with the
+   cause chained (e.g. `UnknownDependencyEdgeError` for a wrong topology).
+6. Canonical check: the sealed bytes must equal `data` exactly, else
+   "data is valid but not in canonical form"; then `verify()`.
+
+**Limitation (documented in the module):** a consistent edit that stays valid
+and is re-encoded canonically loads, with a different fingerprint; detecting it
+needs a trusted reference fingerprint held outside the bytes (planned:
+`GroundTruth.store_fingerprint`). Tests assert such edits never keep the
+original fingerprint. No size limit is applied to `data`.
+
+**Isolation:** a fresh subprocess loads the fixture store from a temporary file
+with an inline domain topology; `sentinelops.simulation*` and
+`sentinelops.evaluation*` are absent from `sys.modules` afterwards, and the
+fingerprint and count (653) match.
+
+**Test results** (from `backend/`, `PYTHONDONTWRITEBYTECODE=1 … -p no:cacheprovider`):
+
+| Command | Result |
+|---|---|
+| `pytest -q tests/test_evidence_loader.py` | first run: 2 failed, 124 passed, both test expectations: the wrong-topology case first fails on an HC dependency check (HC IDs sort first), not a metric; and a narrowed incident window was rejected by `Incident` itself (`detected_at` outside) before reaching evidence. After correcting both (and tightening the non-canonical match to the exact message): **126 passed** |
+| `pytest -q tests/test_evidence_store.py tests/test_canonical.py` | 201 passed |
+| `pytest -q` on root cause, bundle, evidence models and topology validation, incident, topology, service, import boundaries, schema leakage, mutation safety and simulation run tests | 1026 passed |
+| `pytest -q` | **2622 passed** (2496 + 126) |
+| `ruff check .` | All checks passed! |
+| `ruff format --check .` | 95 files already formatted |
+| `git diff --check` | clean |
+
+Six existing fingerprints unchanged: healthy MET `6d1b1f26…`, redis MET
+`93ff90ab…`, propagation `e5add893…`; bundle without health checks
+`2807a48c…`, health checks `9d38b10d…`, full bundle `ff934320…` under
+`PYTHONHASHSEED` 0, 7, 99999. The S3 store pin (`3dd2dd35…`) round-trips.
+
+## 2026-12-12 — S5: GroundTruth model
+
+`GroundTruth` and its store/topology check only. No labelling module,
+`SimulationOutput`, scenario JSON or `ScenarioDefinition` change, and no S1–S4
+contract change. Uncommitted, like S1–S4.
+
+**Files:**
+
+- `backend/src/sentinelops/simulation/ground_truth.py` (modified): module
+  docstring; new `ComponentRole`, `EvidenceRole`, `GroundTruth`,
+  `GroundTruthMismatchError`, `validate_ground_truth`. `PropagationRecord` and
+  `EdgePropagation` unchanged.
+- `backend/src/sentinelops/simulation/scenarios/models.py` (modified): new
+  `ExpectedOutcome` enum (`diagnose`, `abstain`) beside `FaultCategory`, as the
+  approved contract placed it; `ScenarioDefinition` unchanged.
+- `backend/tests/test_ground_truth.py` (new, 67 tests).
+
+**Contract points settled from the approved documents (reported, not new
+decisions):**
+
+- `GroundTruth` lives in `simulation/ground_truth.py` (ADR-003), not in
+  `domain/`; it is hidden simulation truth, not a domain model.
+- Fields are the approved §6.1 set plus the Decision 7 additions:
+  `scenario_id`, `root_cause`, `expected_outcome`, `component_roles`,
+  `evidence_roles`, `resolved_config`, `propagation`, `store_fingerprint`.
+  `seed` and `incident_id` are not stored (Decision 7: derivable).
+- `propagation` is the existing `PropagationRecord`, which describes only the
+  redis fallback, so `GroundTruth` currently requires category
+  `redis_outage`; other categories are deferred and will need their own record.
+- The exact Decision 1 role mapping is labelling logic (the planned labelling
+  stage). `GroundTruth` enforces only category-independent role rules (below);
+  it does not re-derive which redis items are signals.
+
+**Model (`GroundTruth`, frozen, `extra="forbid"`):**
+
+| Field | Type |
+|---|---|
+| `scenario_id` | `ScenarioId` (scenario models) |
+| `root_cause` | `RootCause` (S1) |
+| `expected_outcome` | `ExpectedOutcome`, `Strict()` (enum member only; JSON accepts the value) |
+| `component_roles` | `Mapping[ServiceId, ComponentRole]` (values `Strict()`), stored as a sorted `MappingProxyType` copy, serialized as a dict |
+| `evidence_roles` | `Mapping[EvidenceId, EvidenceRole]`, same treatment |
+| `resolved_config` | `ResolvedScenarioConfig` |
+| `propagation` | `PropagationRecord` |
+| `store_fingerprint` | 64 lowercase hex characters, strict `str` |
+
+Model validator: category equals `resolved_config.fault_category`; category is
+`redis_outage`; exactly one `root_cause` component, equal to
+`root_cause.component_id`; evidence IDs from one incident; `diagnose` needs at
+least one `root_cause_signal`. `model_validate_json` is overridden to reject
+duplicate JSON object keys at any depth (`ValueError`), because Pydantic's
+parser keeps the last duplicate and would silently drop a role. A Python
+mapping cannot hold duplicate keys.
+
+**`validate_ground_truth(ground_truth, *, store, topology)`:** exact types
+(`TypeError`); `store.verify()` (`EvidenceIntegrityError`); then
+`GroundTruthMismatchError` unless, in order: `store.fingerprint ==
+store_fingerprint`; the incident window equals the resolved window; the root
+cause fits the topology (`validate_root_cause_component`, S1 errors); component
+roles name exactly the topology services; evidence roles name exactly the
+store's evidence IDs; no `root_cause_signal`/`propagated_symptom` item from an
+`unaffected` component and no `propagated_symptom` from the root component. A
+store that was validly and canonically edited, then reloaded with
+`load_sealed_store`, is rejected at the fingerprint step (tested).
+
+**Imports:** `ground_truth` → `domain` (identifiers, root cause, topology),
+`evidence.store`, `simulation.scenarios`. Only `simulation/propagation.py` and
+`simulation/run.py` import `ground_truth` (AST test); a fresh process importing
+every `domain` and `evidence` module loads no `sentinelops.simulation` module.
+T1 continues to forbid `domain`/`evidence` (and future diagnostics,
+investigation, remediation) from importing `simulation`, and `api` from
+importing `simulation.ground_truth`. These are import-level and runtime-module
+checks, not a sandbox (§7 R3).
+
+**Label pin (M8.2 follow-up, done here as a new test):** the values of
+`ComponentRole`, `EvidenceRole`, `ExpectedOutcome`, `FaultCategory` and
+`RootCauseCategory` equal the T2 contract sets in
+`test_schema_label_leakage.py` exactly.
+
+**Test results** (from `backend/`, `PYTHONDONTWRITEBYTECODE=1 … -p no:cacheprovider`):
+
+| Command | Result |
+|---|---|
+| `pytest -q tests/test_ground_truth.py` | first run: collection-time errors (the test helper keyed a dict by evidence models, which are unhashable); then 2 failed, 65 passed (a payment configuration with a redis fault is invalid by itself; `model_copy` set a service kind as a plain string); then 1 failed (a cache edge to a database-kind service is invalid topology). All were test-setup errors; after fixing them: **67 passed** |
+| `pytest -q` on root cause, canonical, store, loader, propagation, T7, scenario config/loader, fault category, simulation run, import boundaries, schema leakage, mutation safety and topology tests | 1011 passed |
+| `pytest -q` | **2689 passed** (2622 + 67) |
+| `ruff check .` | All checks passed! (import order in the new test fixed with `--fix`) |
+| `ruff format --check .` | 96 files already formatted |
+| `git diff --check` | clean |
+
+Six existing fingerprints unchanged: healthy MET `6d1b1f26…`, redis MET
+`93ff90ab…`, propagation `e5add893…`; bundle without health checks
+`2807a48c…`, health checks `9d38b10d…`, full bundle `ff934320…` under
+`PYTHONHASHSEED` 0, 7, 99999.
+
+**Deferred:** the labelling step implementing Decision 1 and 2 for the fixture
+(it will produce the full 653-item mapping that `validate_ground_truth`
+checks); `SimulationOutput`; `expected_outcome`, `incident_title` and
+`detected_at` in `ScenarioDefinition` and the scenario files; propagation
+records for other categories; DOMAIN_MODEL §0 rows.
+
+## 2026-12-12 — S5.1: Approved scenario metadata
+
+Adds the three scenario fields the user approved on 2026-12-12 (resolving the
+missing contract reported before S6: Decision 3 `expected_outcome`, Decision 4
+`incident_title`/`detected_at`). No labelling or `SimulationOutput`; no S1–S5
+contract change. Uncommitted.
+
+**Files:**
+
+- `backend/src/sentinelops/simulation/scenarios/models.py`: `ScenarioDefinition`
+  gains required `incident_title`, `detected_at`, `expected_outcome`; new
+  `validate_incident_title` and its word lists; new `validate_incident_metadata`
+  model validator; class docstring updated.
+- `simulation/scenarios/redis_outage_protected_fallback/scenario.json` and
+  `simulation/scenarios/database_connection_exhaustion/scenario.json`: the
+  approved values, appended (existing keys unchanged).
+- `backend/tests/test_scenario_metadata.py` (new, 69 tests).
+- Existing tests updated only where a scenario is built or a fixture is pinned,
+  because the fields are now required: builders in `test_scenario_config.py`,
+  `test_scenario_definition.py`, `test_scenario_registry.py`,
+  `test_propagation.py`, the `CONFIGURED_FIXTURE` literal in
+  `test_scenario_loader.py`, and the two exact fixture-content pins
+  (`test_propagation.py::test_protected_fixture_content`,
+  `test_scenario_config.py::test_database_exhaustion_fixture_is_unchanged`).
+  No assertion was removed or loosened; the builders default `detected_at` to
+  the fault start (or window start) when not overridden.
+
+| Scenario | `incident_title` | `detected_at` | `expected_outcome` |
+|---|---|---|---|
+| redis-outage-protected-fallback-01 | Elevated response times on order-service | 2026-12-03T10:35:00Z | diagnose |
+| database-connection-exhaustion-01 | Request failures on order-service | 2026-12-03T10:30:00Z | diagnose |
+
+**Rules:**
+
+- `incident_title`: strict `str`, 1–200 characters (the `Incident.title`
+  constants are reused).
+- `detected_at`: `UtcDatetime` (strict; UTC only); inside
+  `[window_start, window_end]` (inclusive, as for `Incident`); not before
+  `fault.start_at` when fault parameters exist. The validator runs after the
+  existing configuration validator, so an invalid fault reports its own error
+  first (an existing test depends on that).
+- `expected_outcome`: `Annotated[ExpectedOutcome, Strict()]`; JSON accepts the
+  value, Python mode only the enum member.
+- Title leakage, deterministic word lists (no classifier): with the reported
+  service ID removed, the lower-cased title is split into alphanumeric words.
+  It is rejected if it contains, as consecutive words, any fault-category,
+  component-role, evidence-role or expected-outcome value; or if any word
+  starts with a cause term of its own category (redis: `redis`, `cach`;
+  database: `database`, `db`, `connection`, `pool`, `exhaust`; payment:
+  `payment`; latency regression: `regress`, `deploy`). A test pins the lists to
+  every category and label. Limitation: a paraphrase outside the lists is not
+  caught; titles remain reviewed content.
+
+Resolution is unchanged: `ResolvedScenarioConfig` carries none of the three
+fields (tested). Loader, registry, resolver and propagation code are untouched.
+
+**Test results** (from `backend/`):
+
+| Command | Result |
+|---|---|
+| `pytest -q` after adding the fields, before updating builders | 138 failed, 2551 passed (all failures: builders/pins missing the new required fields) |
+| same, after updating builders and pins | 1 failed (fault-outside-window case now hit `detected_at` first); fixed by ordering the metadata validator after the configuration validator → 2689 passed |
+| `pytest -q tests/test_scenario_metadata.py` | first run: helper errors (duplicate keyword; bytes not JSON-serializable) → **69 passed** |
+| related (scenario, propagation, T7, run, ground truth, store, loader, incident, leakage, import boundaries, mutation safety) | 1078 passed |
+| `pytest -q` | **2758 passed** (2689 + 69) |
+| `ruff check .` | All checks passed! |
+| `ruff format --check .` | 97 files already formatted |
+| `git diff --check` | clean |
+
+Fingerprints unchanged: healthy MET `6d1b1f26…`, redis MET `93ff90ab…`,
+propagation `e5add893…`; bundle without health checks `2807a48c…`, health
+checks `9d38b10d…`, full bundle `ff934320…` (hash seeds 0, 7, 99999). An
+incident built from the redis scenario's new fields seals the 653-item store
+to `3dd2dd35…`, identical to the S3 pin.
+
+**Deferred:** S6 (labelling, `SimulationOutput`).
+
+## 2026-12-12 — S6: Evidence labelling and SimulationOutput
+
+Labels the real redis run (Decisions 1–2), builds and validates its
+`GroundTruth` from the scenario's S5.1 metadata, and returns
+`SimulationOutput(store, ground_truth)` (DOMAIN_MODEL.md §6.1, ADR-003).
+Evidence generation, scenario files and S1–S5.1 contracts unchanged.
+Uncommitted.
+
+**Files:**
+
+- `backend/src/sentinelops/simulation/labelling.py` (new):
+  `redis_outage_root_cause`, `label_components`, `label_evidence`,
+  `LabellingError`.
+- `backend/src/sentinelops/simulation/run.py`: new `SimulationOutput` and
+  `simulate_cache_outage`; module docstring section. `SimulationRun` and
+  `run_cache_outage` unchanged.
+- `backend/src/sentinelops/simulation/ground_truth.py`: internal refactor of
+  `validate_ground_truth` into `_check_store_binding` and
+  `_check_evidence_binding` (same checks, same order, same errors), plus new
+  public `validate_ground_truth_store(ground_truth, *, store)` (no topology),
+  used by `SimulationOutput`. In that path an item from a component with no
+  role is a `GroundTruthMismatchError`.
+- `backend/tests/test_simulation_output.py` (new, 66 tests).
+- `backend/tests/test_ground_truth.py`: the S5 AST importer list now includes
+  `simulation/labelling.py` (the invariant, "only simulation modules import
+  `ground_truth`", is unchanged).
+
+**Placement (reported decision).** `SimulationOutput` and the generator live
+in `simulation/run.py`, which T1 already forbids `api` from importing, so no
+import rule changed. `labelling.py` is a new module that T1 does not list for
+`api` (T1 bans only `simulation.ground_truth` and `simulation.run` there); a new
+S6 test asserts that only `simulation/run.py` imports it. Adding it to T1's
+`api` list is recommended (deferred: it is an import-rule change).
+
+**Labelling rules** (no evidence IDs, positions or counts are used):
+
+- Affected callers: sources of `cache` edges to the root-cause component whose
+  `PropagationRecord` entry has non-zero fallback volume or added DB load.
+  Affected databases: when total added DB load is non-zero, the `database`-edge
+  targets of callers that add DB load. A dependency alone never qualifies.
+- Components: root → `root_cause`; affected callers/databases → `propagated`;
+  others → `unaffected`.
+- Evidence (per whole item): unhealthy root liveness/readiness check, unhealthy
+  dependency check targeting the root, `warning` + `CacheUnavailableError`
+  (the planner's `CACHE_ERROR_TYPE`) → `root_cause_signal`; affected-caller
+  snapshot while the fault is active → `root_cause_signal`; affected-database
+  snapshot while active → `propagated_symptom`; else `background_noise`. An
+  item matching two rules raises `LabellingError` (not reachable with the
+  approved configuration; not tested). Fault activity is `[start_at, end_at)`,
+  through the inclusive window end when the fault ends at the window end, as in
+  `metrics.effects`.
+- Only `redis_outage` (the `PropagationRecord` limitation); other categories,
+  a mismatched root cause or a record edge that is not a cache edge to the
+  root raise `LabellingError`.
+
+**Generator.** `simulate_cache_outage(scenario=, topology=, …)`: `run_cache_outage`;
+`Incident` from `incident_title`, `detected_at`, `severity`,
+`reported_service_id`, status `open`, the run's window; every item added to
+`EvidenceStore` and sealed; root cause, roles, `GroundTruth`
+(`expected_outcome` and `scenario_id` from the scenario, `resolved_config` and
+`propagation` from the run, `store_fingerprint` from the seal);
+`validate_ground_truth`; `SimulationOutput`, which re-checks with
+`validate_ground_truth_store`. No defaults are substituted; nothing is caught.
+
+**SimulationOutput.** Final `__slots__` class like `SimulationRun`: exact
+types; consistency check on construction; immutable; refuses pickle, copy,
+deepcopy and subclassing; no `__dict__`, no `model_dump`, `json.dumps` fails;
+`repr` shows only the incident ID. It does not hold the `SimulationRun`.
+
+**Results on the real fixture (653 items):**
+
+| Type | root_cause_signal | propagated_symptom | background_noise |
+|---|---|---|---|
+| Health checks (425) | 76 (redis liveness 19, readiness 19; order→redis 19, inventory→redis 19) | 0 | 349 |
+| Logs (128) | 56 (`CacheUnavailableError` warnings, 28 order + 28 inventory) | 0 | 72 |
+| Metric snapshots (100) | 38 (order 19, inventory 19, 10:30–12:00) | 19 (database, 10:30–12:00) | 43 |
+| **Total** | **170** | **19** | **464** |
+
+Components: redis-cache `root_cause`; order-service `propagated` (E7 fallback
+48.0 req/s; observed `cache_fallback_requests_per_s` 0 → 48.0);
+inventory-service `propagated` (E6 64.8; 0 → 64.8); database `propagated`
+(added 91.92 queries/s; `db_queries_per_s` 248.88 → 340.8); payment-service
+`unaffected` (no record entry; its snapshots are identical before and during).
+
+Store fingerprint `3dd2dd35…a523a` (equal to the S3 pin: the scenario metadata
+builds the same incident); GroundTruth fingerprint (canonical SHA-256 of its
+JSON dump) `aa377431ab6bcea8f6c470a0641375bb01fdc111499c66cf4e2d380aa7e5a93f`;
+both identical under `PYTHONHASHSEED` 0 and 99999 (subprocess test).
+
+**Leakage.** The store's canonical bytes, every item's JSON and the incident's
+JSON contain no fault-category, component-role, evidence-role or
+expected-outcome value, no scenario ID or store fingerprint, and no hidden
+field name; the envelope keys are exactly `schema_version`, `incident`,
+`evidence`. A fresh process loads the canonical bytes with
+`load_sealed_store` to the same fingerprint and 653 items with no
+`sentinelops.simulation`/`evaluation` module loaded. Existing T1/T2 tests
+unchanged and passing.
+
+**Test results** (from `backend/`):
+
+| Command | Result |
+|---|---|
+| `pytest -q tests/test_simulation_output.py` | 66 passed (first run; one E501 fixed afterwards) |
+| mutation check (temporary edits to `labelling.py`, restored and compared byte for byte): window end exclusive / unhealthy condition removed / every cache edge treated as affected | 10 / 9 / 2 tests failed respectively |
+| related (output, ground truth, root cause, canonical, store, loader, run, propagation, T7, scenario metadata/config, health planner, import boundaries, label leakage, mutation safety) | 1245 passed |
+| `pytest -q` | **2824 passed** (2758 + 66) |
+| `ruff check .` | All checks passed! |
+| `ruff format --check .` | 99 files already formatted |
+| `git diff --check` | clean |
+
+Six existing fingerprints unchanged: healthy MET `6d1b1f26…`, redis MET
+`93ff90ab…`, propagation `e5add893…`; bundle without health checks
+`2807a48c…`, health checks `9d38b10d…`, full bundle `ff934320…` (seeds 0, 7,
+99999).
+
+**Deferred:** add `simulation.labelling` to T1's `api` ban; labelling and
+propagation records for the other three categories; the sealed-store fixture
+file (D12); T4/T8/T9 entry-point guards (no tools yet); DOMAIN_MODEL §0 status
+rows (still say `GroundTruth`/`SimulationOutput` not implemented).
+
+## 2026-12-12 — S6.1: API import boundary and overlapping-rule test
+
+The two approved S6 follow-ups. Test-only; no production code, contract,
+evidence generation or fingerprint changed. Uncommitted.
+
+**Files:**
+
+- `backend/tests/test_import_boundaries.py`: `FORBIDDEN_PROJECT_MODULES["api"]`
+  adds `sentinelops.simulation.labelling` (with comment); the `api`
+  rule description names it. New cases: forbidden for `api` — `import`,
+  `from … import`, `from sentinelops.simulation import labelling`, an import
+  inside a function in `api/routes/a.py`, and two relative forms; allowed —
+  lookalike `labellings` from `api`, and `simulation` modules importing
+  `labelling` (absolute and from `simulation/run.py`); plus an
+  `api/routes.py → api/helpers.py → simulation.labelling` chain reported at
+  `api/helpers.py`. Other layers' rules unchanged.
+- `backend/tests/test_simulation_output.py`: `test_an_item_matching_two_rules_raises`
+  and `test_overlap_is_not_reached_by_the_approved_configuration`.
+
+**Transitive coverage (as the T1 architecture defines it).** T1 checks every
+module's direct imports (absolute, relative, nested, `TYPE_CHECKING`), so any
+chain *inside* `api` is caught at the `api` module that imports `labelling`
+(tested). A chain through a module `api` may import, e.g. `api →
+simulation.propagation → simulation.ground_truth`, is not caught by T1; this
+predates S6.1, applies equally to `ground_truth` and `run`, and is left for the
+runtime T10 check or a decision to ban `simulation.*` from `api` (Decision 13
+option, not approved).
+
+**Overlapping rules.** With the approved edge endpoints no configuration can
+make a service both an affected caller and an affected database, and no item
+can match two of the other rules, so the test builds the conflict as a
+controlled rule input: the real configuration copied with `model_copy`
+(validation skipped; the test also asserts validation rejects it) with E3
+retargeted to inventory-service. `label_evidence` on the real sealed store
+then raises `LabellingError` for the first inventory snapshot during the
+outage, with message `<evidence id> matches more than one rule: ['affected
+caller snapshot during the fault', 'affected database snapshot during the
+fault']`. The message holds the item ID and rule names only (asserted to
+contain no category, role or outcome value); the store still verifies, keeps
+its fingerprint and does not contain the message. `labelling.py` is unchanged.
+
+**Test results** (from `backend/`):
+
+| Command | Result |
+|---|---|
+| `pytest -q tests/test_import_boundaries.py` | 100 passed; the new chain test first failed (unpacked `analyse_package`'s `(scanned, violations)` in the wrong order) → 101 passed |
+| same, with `labelling` temporarily removed from the `api` list (file restored) | the 6 new forbidden cases failed, as required |
+| `pytest -q tests/test_simulation_output.py -k "two_rules or overlap"` | 2 passed; with the `len(matched) > 1` guard temporarily disabled (file restored, compared byte for byte) the overlap test failed |
+| focused (import boundaries, simulation output, ground truth, label leakage, mutation safety) | 361 passed |
+| `pytest -q` | **2836 passed** (2824 + 12) |
+| `ruff check .` | All checks passed! |
+| `ruff format --check .` | 99 files already formatted |
+| `git diff --check` | clean |
+
+Fingerprints unchanged: healthy MET `6d1b1f26…`, redis MET `93ff90ab…`,
+propagation `e5add893…`; bundle without health checks `2807a48c…`, health
+checks `9d38b10d…`, full bundle `ff934320…` (seeds 0, 99999); store
+`3dd2dd35…` and GroundTruth `aa377431…` pins still pass.

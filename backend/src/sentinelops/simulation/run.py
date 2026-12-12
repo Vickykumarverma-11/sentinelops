@@ -26,6 +26,18 @@ copying, and offers no combined serializer. Only
 ``run.observable.model_dump_json()`` serialises, and it holds domain types only.
 The API layer may not import this module (T1).
 
+**S6: sealed output.** ``simulate_cache_outage`` runs ``run_cache_outage``,
+builds the incident from the scenario's approved metadata (``incident_title``,
+``detected_at``, ``severity``, ``reported_service_id``; status ``open``), adds
+every observable item to an ``EvidenceStore`` and seals it, labels the run
+(``simulation.labelling``), builds the ``GroundTruth`` (``expected_outcome``
+from the scenario), checks it with ``validate_ground_truth`` and returns
+``SimulationOutput(store, ground_truth)`` (DOMAIN_MODEL.md §6.1). Only
+``output.store`` goes to diagnostics. ``SimulationOutput`` is a final
+``__slots__`` class like ``SimulationRun``: it has no combined serializer, so
+the hidden truth never travels with the observable store; ``store.canonical_bytes()``
+is the only observable serialization. It does not hold the ``SimulationRun``.
+
 Criticality of edges is not checked: no production module defines it yet
 (deferred, M8.2 decision 9).
 """
@@ -33,12 +45,25 @@ Criticality of edges is not checked: no production module defines it yet
 from datetime import timedelta
 from typing import Any, NoReturn
 
+from sentinelops.domain.enums import IncidentStatus
 from sentinelops.domain.identifiers import generate_incident_id
+from sentinelops.domain.incident import Incident
 from sentinelops.domain.topology import ServiceTopology
 from sentinelops.evidence.bundle import ObservableEvidence
-from sentinelops.simulation.ground_truth import PropagationRecord
+from sentinelops.evidence.store import EvidenceStore, SealedEvidenceStore
+from sentinelops.simulation.ground_truth import (
+    GroundTruth,
+    PropagationRecord,
+    validate_ground_truth,
+    validate_ground_truth_store,
+)
 from sentinelops.simulation.health.generator import generate_health_checks
 from sentinelops.simulation.health_specs.planner import plan_cache_outage_health_checks
+from sentinelops.simulation.labelling import (
+    label_components,
+    label_evidence,
+    redis_outage_root_cause,
+)
 from sentinelops.simulation.log_specs.planner import plan_cache_outage_logs
 from sentinelops.simulation.log_specs.profile import (
     LOG_PROFILE_V1,
@@ -266,3 +291,128 @@ def run_cache_outage(
         propagation=propagation.record,
         log_profile=log_profile,
     )
+
+
+class SimulationOutput:
+    """A sealed observable store and the hidden ``GroundTruth`` that labels it.
+
+    Construction checks exact types and that both describe the same result
+    (``validate_ground_truth_store``: store integrity, trusted fingerprint,
+    incident window, exactly the store's evidence IDs, evidence/component
+    role rules). Immutable, final, and refuses pickling and copying, like
+    ``SimulationRun``. ``repr`` shows no hidden value.
+    """
+
+    __slots__ = ("_values",)
+
+    def __init_subclass__(cls, **kwargs: Any) -> NoReturn:
+        raise TypeError("SimulationOutput cannot be subclassed")
+
+    def __init__(self, *, store: SealedEvidenceStore, ground_truth: GroundTruth) -> None:
+        if type(store) is not SealedEvidenceStore:
+            raise TypeError(f"store must be a SealedEvidenceStore, got {type(store).__name__}")
+
+        if type(ground_truth) is not GroundTruth:
+            raise TypeError(
+                f"ground_truth must be a GroundTruth, got {type(ground_truth).__name__}"
+            )
+
+        validate_ground_truth_store(ground_truth, store=store)
+
+        # The only assignment ever accepted (see __setattr__).
+        self._values = (store, ground_truth)
+
+    def __setattr__(self, name: str, value: object) -> None:
+        try:
+            SimulationOutput._values.__get__(self)
+        except AttributeError:
+            if name == "_values":
+                super().__setattr__(name, value)
+                return
+
+        raise AttributeError("SimulationOutput is immutable")
+
+    def __delattr__(self, name: str) -> NoReturn:
+        raise AttributeError("SimulationOutput is immutable")
+
+    def __reduce_ex__(self, protocol: object) -> NoReturn:
+        raise TypeError("SimulationOutput cannot be pickled or copied")
+
+    def __repr__(self) -> str:
+        return f"SimulationOutput(incident_id={self.store.incident.id!r})"
+
+    @property
+    def store(self) -> SealedEvidenceStore:
+        """The sealed observable store: the only part for diagnostics."""
+
+        return self._values[0]
+
+    @property
+    def ground_truth(self) -> GroundTruth:
+        """Hidden: the labels, for evaluation and tests only."""
+
+        return self._values[1]
+
+
+def simulate_cache_outage(
+    *,
+    scenario: ScenarioDefinition,
+    topology: ServiceTopology,
+    baseline: HealthyBaseline = DEFAULT_HEALTHY_BASELINE,
+    log_profile: LogProfile = LOG_PROFILE_V1,
+    sampling_interval: timedelta = DEFAULT_SAMPLING_INTERVAL,
+) -> SimulationOutput:
+    """Run, seal, label and validate a redis outage scenario (S6; module docstring).
+
+    Raises what ``run_cache_outage``, ``EvidenceStore``, ``simulation.labelling``,
+    ``GroundTruth`` and ``validate_ground_truth`` raise; nothing is caught.
+    """
+
+    run = run_cache_outage(
+        scenario=scenario,
+        topology=topology,
+        baseline=baseline,
+        log_profile=log_profile,
+        sampling_interval=sampling_interval,
+    )
+    observable = run.observable
+
+    incident = Incident(
+        id=observable.incident_id,
+        title=scenario.incident_title,
+        severity=scenario.severity,
+        status=IncidentStatus.OPEN,
+        reported_service_id=scenario.reported_service_id,
+        detected_at=scenario.detected_at,
+        window_start=observable.window_start,
+        window_end=observable.window_end,
+    )
+    builder = EvidenceStore(incident=incident, topology=topology)
+    for item in (*observable.metric_snapshots, *observable.log_events, *observable.health_checks):
+        builder.add(item)
+    store = builder.seal()
+
+    root_cause = redis_outage_root_cause(run.resolved_config)
+    ground_truth = GroundTruth(
+        scenario_id=scenario.scenario_id,
+        root_cause=root_cause,
+        expected_outcome=scenario.expected_outcome,
+        component_roles=label_components(
+            root_cause=root_cause,
+            config=run.resolved_config,
+            propagation=run.propagation,
+            topology=topology,
+        ),
+        evidence_roles=label_evidence(
+            store=store,
+            root_cause=root_cause,
+            config=run.resolved_config,
+            propagation=run.propagation,
+        ),
+        resolved_config=run.resolved_config,
+        propagation=run.propagation,
+        store_fingerprint=store.fingerprint,
+    )
+    validate_ground_truth(ground_truth, store=store, topology=topology)
+
+    return SimulationOutput(store=store, ground_truth=ground_truth)

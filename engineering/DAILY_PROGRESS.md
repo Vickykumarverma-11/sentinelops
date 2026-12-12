@@ -796,3 +796,127 @@ M7 Stage 4 (T7), after the developer approves.
 
 - Independent review and formal approval of M8.3. Nothing is staged or
   committed.
+
+## 2026-12-12 — S1: RootCause Domain Model
+
+### Completed
+
+- `domain/root_cause.py`: `RootCauseCategory` (same values as `FaultCategory`),
+  strict frozen `RootCause`, and `validate_root_cause_component` implementing
+  the §5.4 compatibility table, with domain errors.
+- 75 new tests; full suite 2295 passed; Ruff clean.
+
+### Pending
+
+- S2–S9 of the simulation-output milestone (not started).
+- DOMAIN_MODEL §0 status row for `RootCause` (documentation stage).
+- Nothing is staged or committed.
+
+## 2026-12-12 — S2: Canonical Evidence Serialization
+
+### Completed
+
+- `evidence/canonical.py`: `canonical_bytes` and `fingerprint` (§6.5), strict
+  type allow-list, `-0.0` normalisation, fixed-format UTC datetimes.
+- Confirmed every fixture evidence item serialises from its Python dump
+  (risk R8 needs no fallback).
+- 103 new tests; full suite 2398 passed; Ruff clean; six fingerprints unchanged.
+
+### Pending
+
+- Evidence store, envelope and fixture (later stages), DOMAIN_MODEL §0 rows.
+- Nothing is staged or committed.
+
+## 2026-12-12 — S3: EvidenceStore and SealedEvidenceStore
+
+### Completed
+
+- `evidence/store.py`: append-only `EvidenceStore` builder, `seal()` to an
+  immutable `SealedEvidenceStore` with the §6.5 envelope, canonical bytes and
+  SHA-256 fingerprint, and `verify()` that re-encodes live objects.
+- Log-event topology validation in `evidence/validation.py`.
+- 98 new tests; full suite 2496 passed; Ruff clean; six fingerprints unchanged.
+
+### Pending
+
+- Loader (`load_sealed_store`), fixture file, `GroundTruth`, `SimulationOutput`,
+  scenario incident fields, isolation tests, DOMAIN_MODEL §0 rows.
+- Nothing is staged or committed.
+
+## 2026-12-12 — S4: load_sealed_store
+
+### Completed
+
+- `evidence/loader.py`: strict `load_sealed_store(data, *, topology)`, rebuilding
+  through the `EvidenceStore` builder and requiring byte-exact canonical input.
+- Fresh-process check: loading imports no `simulation` or `evaluation` module.
+- 126 new tests; full suite 2622 passed; Ruff clean; six fingerprints unchanged.
+
+### Pending
+
+- `GroundTruth`, labelling, `SimulationOutput`, scenario incident fields,
+  remaining isolation tests, DOMAIN_MODEL §0 rows.
+- Open point: consistent tampering is only detectable against a trusted
+  reference fingerprint (planned `GroundTruth.store_fingerprint`).
+- Nothing is staged or committed.
+
+## 2026-12-12 — S5: GroundTruth Model
+
+### Completed
+
+- `GroundTruth` (hidden, frozen, read-only role mappings), `ComponentRole`,
+  `EvidenceRole`, `ExpectedOutcome`, and `validate_ground_truth` binding it to a
+  sealed store (trusted fingerprint) and topology.
+- Label values pinned to the T2 contract; only simulation modules import
+  `ground_truth`.
+- 67 new tests; full suite 2689 passed; Ruff clean; six fingerprints unchanged.
+
+### Pending
+
+- Labelling (Decisions 1–2 for the full fixture), `SimulationOutput`, scenario
+  fields, other-category propagation records, DOMAIN_MODEL §0 rows.
+- Nothing is staged or committed.
+
+## 2026-12-12 — S5.1: Approved Scenario Metadata
+
+### Completed
+
+- Required `incident_title`, `detected_at`, `expected_outcome` on
+  `ScenarioDefinition`, with the approved values in both scenario files.
+- UTC/window/fault-start rules, strict outcome, deterministic title-leakage check.
+- 69 new tests; full suite 2758 passed; Ruff clean; six fingerprints and the
+  S3 store pin unchanged.
+
+### Pending
+
+- S6: evidence labelling and `SimulationOutput`. Nothing staged or committed.
+
+## 2026-12-12 — S6: Evidence Labelling and SimulationOutput
+
+### Completed
+
+- `simulation/labelling.py` (Decisions 1–2, from content, time, owner and the
+  propagation record); `simulate_cache_outage` and `SimulationOutput` in
+  `simulation/run.py`; `validate_ground_truth_store`.
+- Real fixture: 653 items → 170 signal, 19 symptom, 464 noise; redis root,
+  order/inventory/database propagated, payment unaffected.
+- 66 new tests; full suite 2824 passed; Ruff clean; six fingerprints and the
+  store pin unchanged; GroundTruth fingerprint `aa377431…` pinned.
+
+### Pending
+
+- T1 `api` ban for `simulation.labelling`; other categories; sealed-store
+  fixture file; DOMAIN_MODEL §0 rows. Nothing staged or committed.
+
+## 2026-12-12 — S6.1: Import Boundary and Labelling Defensive Test
+
+### Completed
+
+- `api` may no longer import `simulation.labelling` (T1); 10 new boundary cases.
+- Overlapping-rule `LabellingError` tested with a controlled configuration.
+- Full suite 2836 passed; Ruff clean; fingerprints unchanged.
+
+### Pending
+
+- Cross-layer transitive imports (`api → simulation.x → ground_truth`) are not
+  covered by T1 (pre-existing). Nothing staged or committed.

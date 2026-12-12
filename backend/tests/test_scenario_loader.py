@@ -168,7 +168,10 @@ CONFIGURED_FIXTURE = """{
   },
   "resources": {"database": {"db_connections_max": 100}},
   "fallback_protection": {"enabled": true, "db_connection_utilisation_ceiling": 0.8},
-  "fault": {"start_at": "2026-12-03T10:30:00Z", "failing_fraction": 1.0}
+  "fault": {"start_at": "2026-12-03T10:30:00Z", "failing_fraction": 1.0},
+  "incident_title": "Elevated response times on order-service",
+  "detected_at": "2026-12-03T10:35:00Z",
+  "expected_outcome": "diagnose"
 }"""
 
 

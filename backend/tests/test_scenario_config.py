@@ -31,7 +31,7 @@ from sentinelops.simulation.scenarios.config import (
     ScenarioConfigurationError,
 )
 from sentinelops.simulation.scenarios.loader import ScenarioFixtureError, load_scenarios
-from sentinelops.simulation.scenarios.models import ScenarioDefinition
+from sentinelops.simulation.scenarios.models import ExpectedOutcome, ScenarioDefinition
 from sentinelops.simulation.scenarios.registry import ScenarioRegistry
 from sentinelops.simulation.scenarios.resolver import (
     ResolvedScenarioConfig,
@@ -73,8 +73,15 @@ def scenario_data(**overrides) -> dict:
         "window_end": "2026-12-03T12:00:00Z",
         "fault_category": "redis_outage",
         "fault": {"start_at": "2026-12-03T10:30:00Z", "failing_fraction": 1.0},
+        "incident_title": "Elevated response times on order-service",
+        # An enum member, so Python-mode validation (strict) accepts it too.
+        "expected_outcome": ExpectedOutcome.DIAGNOSE,
     }
     data.update(overrides)
+    if "detected_at" not in overrides:
+        # S5.1: detected at the fault start (or window start) unless given.
+        fault = data.get("fault")
+        data["detected_at"] = fault["start_at"] if isinstance(fault, dict) else data["window_start"]
     return {key: value for key, value in data.items() if value is not None}
 
 
@@ -195,6 +202,10 @@ def test_database_exhaustion_fixture_is_unchanged():
         "window_start": "2026-12-03T10:00:00Z",
         "window_end": "2026-12-03T12:00:00Z",
         "fault_category": "database_connection_exhaustion",
+        # S5.1 approved metadata.
+        "incident_title": "Request failures on order-service",
+        "detected_at": "2026-12-03T10:30:00Z",
+        "expected_outcome": "diagnose",
     }
 
 

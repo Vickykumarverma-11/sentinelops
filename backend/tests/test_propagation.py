@@ -75,6 +75,12 @@ def scenario(**overrides: object) -> ScenarioDefinition:
             data.pop(key, None)
         else:
             data[key] = value
+    # S5.1 metadata: detected at the fault start (or window start) unless given.
+    data.setdefault("incident_title", "Elevated response times on order-service")
+    data.setdefault("expected_outcome", "diagnose")
+    if "detected_at" not in overrides:
+        fault = data.get("fault")
+        data["detected_at"] = fault["start_at"] if isinstance(fault, dict) else data["window_start"]
     return ScenarioDefinition.model_validate_json(json.dumps(data))
 
 
@@ -529,6 +535,10 @@ def test_protected_fixture_content():
         "fault_category": "redis_outage",
         "fallback_protection": {"enabled": True, "db_connection_utilisation_ceiling": 0.85},
         "fault": {"start_at": "2026-12-03T10:30:00Z", "failing_fraction": 1.0},
+        # S5.1 approved metadata.
+        "incident_title": "Elevated response times on order-service",
+        "detected_at": "2026-12-03T10:35:00Z",
+        "expected_outcome": "diagnose",
     }
 
 

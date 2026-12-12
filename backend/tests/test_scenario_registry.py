@@ -4,6 +4,7 @@ import pytest
 
 from sentinelops.domain.enums import Severity
 from sentinelops.simulation.scenarios.models import (
+    ExpectedOutcome,
     FaultCategory,
     ScenarioDefinition,
 )
@@ -28,6 +29,9 @@ def make_scenario(scenario_id: str) -> ScenarioDefinition:
         window_start=start,
         window_end=start + timedelta(hours=2),
         fault_category=FaultCategory.REDIS_OUTAGE,
+        incident_title="Elevated response times on order-service",
+        detected_at=start + timedelta(minutes=35),
+        expected_outcome=ExpectedOutcome.DIAGNOSE,
     )
 
 

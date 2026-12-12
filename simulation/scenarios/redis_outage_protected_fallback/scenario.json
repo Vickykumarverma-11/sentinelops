@@ -15,5 +15,8 @@
   "fault": {
     "start_at": "2026-12-03T10:30:00Z",
     "failing_fraction": 1.0
-  }
+  },
+  "incident_title": "Elevated response times on order-service",
+  "detected_at": "2026-12-03T10:35:00Z",
+  "expected_outcome": "diagnose"
 }

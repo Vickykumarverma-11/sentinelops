@@ -9,9 +9,11 @@ from sentinelops.domain.errors import (
     UnexpectedMetricsError,
     UnknownDependencyEdgeError,
     UnknownHealthCheckServiceError,
+    UnknownLogEventServiceError,
     UnknownMetricServiceError,
 )
 from sentinelops.domain.health_check import HealthCheckResult
+from sentinelops.domain.log_event import LogEvent
 from sentinelops.domain.metric_name import MetricName
 from sentinelops.domain.metric_registry import METRIC_REGISTRY, Applicability
 from sentinelops.domain.metric_snapshot import MetricSnapshot
@@ -161,3 +163,22 @@ def validate_metric_snapshot_topology(snapshot: MetricSnapshot, topology: Servic
         raise TypeError("snapshot must be a MetricSnapshot")
 
     validate_metric_names_for_service(snapshot.service_id, snapshot.values.keys(), topology)
+
+
+def validate_log_event_topology(event: LogEvent, topology: ServiceTopology) -> None:
+    """Require the log event's service to exist in the topology.
+
+    Raises ``TypeError`` if ``event`` is not a ``LogEvent`` or ``topology`` not a
+    ``ServiceTopology``, and ``UnknownLogEventServiceError`` (a ``DomainError``)
+    if ``event.service_id`` is not a topology service. Log events carry no other
+    topology reference (DOMAIN_MODEL.md §5.5).
+    """
+
+    if not isinstance(event, LogEvent):
+        raise TypeError("event must be a LogEvent")
+
+    if not isinstance(topology, ServiceTopology):
+        raise TypeError("topology must be a ServiceTopology")
+
+    if all(service.id != event.service_id for service in topology.services):
+        raise UnknownLogEventServiceError(event.service_id)

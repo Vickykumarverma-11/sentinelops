@@ -110,3 +110,47 @@ class MissingApplicableMetricsError(MetricApplicabilityError):
             service_id,
             metric_names,
         )
+
+
+class RootCauseTopologyError(DomainError):
+    """Raised when a root cause does not fit the service topology (DOMAIN_MODEL.md §5.4).
+
+    Carries the category (a ``RootCauseCategory``, which is a ``str``) and the
+    component, so callers can report the claim without parsing the message.
+    """
+
+    def __init__(self, message: str, category: str, component_id: str) -> None:
+        self.category = category
+        self.component_id = component_id
+        super().__init__(message)
+
+
+class UnknownRootCauseComponentError(RootCauseTopologyError):
+    """The root-cause component is not part of the topology."""
+
+    def __init__(self, category: str, component_id: str) -> None:
+        super().__init__(
+            f"Root-cause component does not exist in topology: {component_id}",
+            category,
+            component_id,
+        )
+
+
+class IncompatibleRootCauseComponentError(RootCauseTopologyError):
+    """The component is not one the root-cause category permits (§5.4)."""
+
+    def __init__(self, category: str, component_id: str, requirement: str) -> None:
+        super().__init__(
+            f"Root-cause component '{component_id}' is not permitted for category "
+            f"'{category}': {requirement}",
+            category,
+            component_id,
+        )
+
+
+class UnknownLogEventServiceError(DomainError):
+    """The service a log event belongs to is not part of the topology."""
+
+    def __init__(self, service_id: str) -> None:
+        self.service_id = service_id
+        super().__init__(f"Log-event service does not exist in topology: {service_id}")

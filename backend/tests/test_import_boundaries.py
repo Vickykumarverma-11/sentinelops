@@ -71,7 +71,13 @@ FORBIDDEN_PROJECT_MODULES: Mapping[str, tuple[str, ...]] = MappingProxyType(
         # M8.2: simulation.run holds a SimulationRun, which carries the hidden
         # resolved configuration and propagation record next to the observable
         # bundle, so api may not import it either.
-        "api": (f"{PACKAGE}.simulation.ground_truth", f"{PACKAGE}.simulation.run"),
+        # S6.1: simulation.labelling applies the hidden evidence/component role
+        # policy (Decisions 1-2), so api may not import it either.
+        "api": (
+            f"{PACKAGE}.simulation.ground_truth",
+            f"{PACKAGE}.simulation.run",
+            f"{PACKAGE}.simulation.labelling",
+        ),
     }
 )
 
@@ -85,8 +91,9 @@ RULE_DESCRIPTIONS: Mapping[str, str] = MappingProxyType(
         "simulation": "simulation may import only domain and evidence (and itself)",
         "evaluation": "evaluation may import all project packages",
         "api": (
-            "api may import all project packages except simulation.ground_truth and "
-            "simulation.run (evaluation-endpoint exemption not yet defined)"
+            "api may import all project packages except simulation.ground_truth, "
+            "simulation.run and simulation.labelling (evaluation-endpoint exemption "
+            "not yet defined)"
         ),
         ROOT_LAYER: "the sentinelops package root may not import any project package",
     }
@@ -393,6 +400,19 @@ def _violations(make_package, path: str, source: str) -> list[str]:
         ),
         pytest.param(
             "api/a.py",
+            "from sentinelops.simulation import labellings",
+            id="api-labelling-lookalike",
+        ),
+        pytest.param(
+            "simulation/run.py",
+            "from sentinelops.simulation.labelling import label_evidence",
+            id="sim-labelling",
+        ),
+        pytest.param(
+            "simulation/a.py", "import sentinelops.simulation.labelling", id="sim-labelling-import"
+        ),
+        pytest.param(
+            "api/a.py",
             "from sentinelops.evidence.bundle import ObservableEvidence",
             id="api-bundle",
         ),
@@ -538,6 +558,30 @@ def test_allowed_imports_pass(make_package, path, source):
             id="api-run-from-parent",
         ),
         pytest.param(
+            "api/a.py",
+            "import sentinelops.simulation.labelling",
+            "sentinelops.simulation.labelling",
+            id="api-labelling-import",
+        ),
+        pytest.param(
+            "api/a.py",
+            "from sentinelops.simulation.labelling import label_evidence",
+            "sentinelops.simulation.labelling",
+            id="api-labelling-from",
+        ),
+        pytest.param(
+            "api/a.py",
+            "from sentinelops.simulation import labelling",
+            "sentinelops.simulation.labelling",
+            id="api-labelling-from-parent",
+        ),
+        pytest.param(
+            "api/routes/a.py",
+            "def handler():\n    from sentinelops.simulation.labelling import LabellingError\n",
+            "sentinelops.simulation.labelling",
+            id="api-labelling-nested-function",
+        ),
+        pytest.param(
             "__init__.py",
             "from sentinelops import domain",
             "sentinelops.domain",
@@ -586,6 +630,24 @@ def test_domain_rejects_other_third_party(make_package, source, imported):
 @pytest.mark.parametrize("layer", ["evidence", "simulation", "diagnostics", "evaluation", "api"])
 def test_third_party_imports_are_not_restricted_outside_domain(make_package, layer):
     assert _violations(make_package, f"{layer}/a.py", "import numpy\nfrom fastapi import X") == []
+
+
+def test_api_reaching_labelling_through_another_api_module_is_reported(make_package):
+    # T1 checks every module's direct imports, so an api -> api -> labelling
+    # chain is reported at the api module that imports labelling.
+    root = make_package(
+        {
+            "api/routes.py": "from sentinelops.api.helpers import roles\n",
+            "api/helpers.py": "from sentinelops.simulation.labelling import label_evidence\n",
+            "simulation/labelling.py": "",
+        }
+    )
+
+    _, violations = analyse_package(root)
+
+    assert len(violations) == 1, violations
+    assert "api/helpers.py" in violations[0]
+    assert " imports sentinelops.simulation.labelling via " in violations[0]
 
 
 def test_nested_and_type_checking_imports_are_detected(make_package):
@@ -713,6 +775,18 @@ def test_resolve_relative_beyond_top_level_raises(importer, is_package, level):
             "from ..simulation import run",
             "sentinelops.simulation.run",
             id="api-run-relative",
+        ),
+        pytest.param(
+            "api/a.py",
+            "from ..simulation import labelling",
+            "sentinelops.simulation.labelling",
+            id="api-labelling-relative",
+        ),
+        pytest.param(
+            "api/a.py",
+            "from ..simulation.labelling import label_components",
+            "sentinelops.simulation.labelling",
+            id="api-labelling-relative-module",
         ),
     ],
 )
