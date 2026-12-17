@@ -3053,3 +3053,1050 @@ Fingerprints unchanged: healthy MET `6d1b1f26…`, redis MET `93ff90ab…`,
 propagation `e5add893…`; bundle without health checks `2807a48c…`, health
 checks `9d38b10d…`, full bundle `ff934320…` (seeds 0, 99999); store
 `3dd2dd35…` and GroundTruth `aa377431…` pins still pass.
+
+## 2026-12-17 — S7: Diagnostic tools engine
+
+The six diagnostic tools of AI_INVESTIGATOR.md §5, implemented in
+`backend/src/sentinelops/diagnostics/` over the sealed evidence store. They
+are plain, deterministic, read-only functions; no LangGraph, FastAPI, LLM,
+rules engine or evidence validator. No S1–S6.1 contract, production module
+outside `diagnostics/`, evidence generator or fingerprint changed. Uncommitted.
+
+**Files created:**
+
+- `diagnostics/__init__.py`: public surface (six tools, request/report models, errors).
+- `diagnostics/models.py`: `DiagnosticModel` base (frozen, `extra="forbid"`,
+  strict), `DiagnosticRequest` (carries `incident_id`), `TimeRange`
+  (inclusive, `start <= end`), `ObservedHealth`, `StatusCounts`, `CheckSummary`.
+- `diagnostics/errors.py`: `DiagnosticError(DomainError)`,
+  `DiagnosticInputError` (`IncidentMismatchError`, `UnknownServiceError`,
+  `TimeRangeOutsideWindowError`, `MetricNotApplicableError`) and
+  `TopologyMismatchError`.
+- `diagnostics/context.py`: entry-point guards and read helpers.
+- `diagnostics/incident.py`, `health.py`, `logs.py`, `metrics.py`,
+  `dependencies.py`, `error_patterns.py`: one tool each, with its request and
+  report models.
+- `backend/tests/test_diagnostics.py`: 187 tests.
+
+**Files modified (tests only):**
+
+- `tests/conftest.py`: the topology data moved into `approved_services()`,
+  `approved_dependencies()` and `approved_topology()` so module-scoped fixtures
+  can build it; the three fixtures return exactly what they returned before.
+- `tests/test_import_boundaries.py`: `EXTERNAL_ALLOWED` gives `diagnostics` the
+  same stdlib + pydantic third-party allow-list as `domain` (LangGraph,
+  LangChain, FastAPI, Starlette, httpx, Ollama, numpy rejected); the `diagnostics`
+  rule description says so; `diagnostics` left the "unrestricted" parametrisation.
+  20 new cases. No other layer's rule changed; the deferred api transitive gap
+  is untouched.
+- `tests/test_schema_label_leakage.py`: the twelve request/report models join
+  `COVERED_MODELS` (T2 now covers tool output, as §6.2 planned); a test keeps
+  the list equal to the request and return types of the six public tools.
+
+### Common contract
+
+Every tool is `tool(request, *, store[, topology]) -> Report`:
+
+1. **Positive type guards** (`context.require_store` / `require_context`): the
+   request must be exactly the tool's request model, the store exactly a
+   `SealedEvidenceStore`, the topology exactly a `ServiceTopology`.
+   `GroundTruth`, `SimulationOutput`, `ObservableEvidence`, a `SimpleNamespace`
+   look-alike, a dict or another tool's request raise `TypeError` before any
+   evidence is read (T8).
+2. **Incident scope:** `request.incident_id` must equal the store's incident
+   (`IncidentMismatchError`).
+3. **Topology agreement:** every service the store refers to (evidence owners,
+   dependency-check targets, the reported service) must be in the topology
+   (`TopologyMismatchError`). The store does not keep its topology, so this is
+   the check available; the health tool also rejects a dependency check that is
+   not an edge of the supplied topology.
+4. **§5.3 validation:** `service_id` must be a topology service
+   (`UnknownServiceError`); a time range must lie inside the incident window
+   (`TimeRangeOutsideWindowError`); limits are bounded by the request models.
+   Omitting the time range means the whole window, and every report states the
+   range it used.
+5. **Bounded output:** each list has a cap and an `omitted_*` count, or a page.
+6. **Evidence IDs** accompany every observation and summary.
+7. **Order:** timestamp, then evidence ID, everywhere.
+
+Errors: malformed input → Pydantic `ValidationError` (from the request model);
+valid shape but wrong for this incident → `DiagnosticInputError` (§5.3: a
+rejected tool call); inconsistent context → `TopologyMismatchError`; wrong
+types → `TypeError`. Messages carry only identifiers, never evidence content.
+
+### The tools
+
+| Tool | Input | Output |
+|---|---|---|
+| `get_incident_details` | `incident_id`; store | ID, title, severity, status, reported service, detection time, window, evidence counts by type. No scenario, root cause, ground truth, roles or fingerprint. |
+| `get_service_health` | service, optional range, `max_observations` (1–200, default 50); store, topology | `liveness`, `readiness` and one dependency signal per outgoing edge (application services only, §5.7), each listed even when unobserved: `CheckSummary`, chronological observations, status changes, response-time figures, omitted counts; `signals_without_observation`. |
+| `query_service_logs` | service, optional range, `levels`, `search_text` (1–200 chars), `offset` (0–10,000), `limit` (1–100, default 20); store, topology | `total_matching`, page info (`returned`, `has_more`, `next_offset`), and the events: ID, timestamp, level, error type, trace ID, message, attributes. |
+| `get_service_metrics` | service, optional `metric_names`, optional range, `max_points` (1–500, default 50); store, topology | `applicable_metrics`, `snapshot_count`, one series per metric (declaration order): unit, `observed` points, `omitted_points`, `missing_count`, `calculated` (count, min, max, mean, evidence IDs of min/max) or `None`. |
+| `inspect_dependencies` | service, optional range; store, topology | outgoing edges (target, target kind, dependency kind, criticality) each with the caller's `dependency_check` and the target's own `target_liveness`/`target_readiness` summaries; incoming `dependents`; `dependencies_without_check`. |
+| `analyse_error_patterns` | service, optional range, `bucket_minutes` (1–360, default 5); store, topology | level counts, problem events (warning/error/critical), first/last problem, groups by error type (levels, occurrence, repeated string attribute values, integer attribute totals), repeated `(level, error_type, message)` groups, frequency buckets covering the whole range, trace IDs shared with other incident log events. |
+
+Semantics worth stating:
+
+- **Missing is never healthy.** A signal without a check in the range has
+  `latest_state = no_observation` and zero counts. `degraded` and `unknown`
+  are reported as recorded.
+- **Observed versus calculated.** Metric `observed` points are copied values;
+  `calculated` statistics cover every point in the range (not only returned
+  ones) within one metric and one unit; nothing is interpolated, zero-filled
+  or combined across metrics. An empty window gives empty series and
+  `calculated = None`. A metric the service does not report at all raises
+  `MetricNotApplicableError`; a name outside `MetricName` fails the request
+  model.
+- **Search is literal.** `casefold` substring over message, error type and
+  string attribute values; never a regex, format string or expression.
+- **Counts are log events.** One summary warning may stand for many
+  occurrences; the tool does not interpret attribute names, so that number is
+  visible as an integer attribute total (and verbatim through the log query).
+- **Shared trace IDs show co-membership in a request, not causation.**
+
+**Why the tools do not determine root cause.** They report what the evidence
+shows; deciding what it means is the investigator's job, and checking that
+decision is the evidence validator's (AI_INVESTIGATOR.md §6). A tool that
+named a category or a faulty component would hand the agent the rules engine's
+answer (DOMAIN_MODEL.md §7 R9) and make evaluation measure the tool, not the
+reasoning. Metric health is also not classified: "normal bounds" is still
+undefined (ADR-013 Q-M7), so the tools give values and leave judgement out.
+
+**Later use by the AI Investigator.** The executor (§5.3) will parse a model's
+tool call with `Request.model_validate_json`, call the function with the
+sealed store and topology it holds (the model never supplies them), and add
+`report.model_dump(mode="json")` and the cited evidence IDs to the state. That
+keeps evidence objects out of graph state (§4). `DiagnosticInputError` becomes
+a rejected trace step that counts against the budget; other exceptions are
+`FAILED / tool_error` (§7.3).
+
+### Real output on the redis store (INC-AB4B24, 653 items)
+
+- **Incident:** "Elevated response times on order-service", sev3, open,
+  reported `order-service`, detected 10:35, window 10:00–12:00;
+  100 snapshots, 128 logs, 425 checks.
+- **Health (`redis-cache`):** liveness and readiness 25 checks each, 6 healthy
+  then 19 unhealthy, latest `unhealthy`; one status change each at 10:30
+  (`HC-0118`, `HC-0119`), healthy → unhealthy; no dependency signals (a cache
+  performs none). Response times: 0 observed, 25 missing per signal (the
+  fixture records none).
+- **Logs (`order-service`):** 52 events; `search_text="CACHE"` matches 28, the
+  first being `LOG-0019` at 10:30 (`CacheUnavailableError`,
+  `dependency=redis-cache`, `fallback=database`).
+- **Metrics (`order-service`):** 7 series × 25 points; `cache_hit_ratio` 0.7
+  baseline, min 0.0, max 0.7; `cache_connection_errors_per_s` and
+  `cache_fallback_requests_per_s` 0.0 to 48.0, mean 36.48. `redis-cache`:
+  `applicable_metrics = ()`, no series.
+- **Dependencies (`order-service`):** database (database, hard),
+  inventory-service and payment-service (sync_rpc, hard), redis-cache (cache,
+  soft); the redis dependency check and redis's own liveness/readiness are
+  latest `unhealthy`, the other three healthy; no dependents.
+- **Error patterns (`order-service`, 30-minute buckets):** 52 events, 28
+  warnings, all `CacheUnavailableError` from 10:30 to 12:00; repeated values
+  `dependency=redis-cache` and `fallback=database` (28 each);
+  `occurrences` total 259,190 over 18 summary events; repeated messages 18
+  summaries and 10 individual warnings; buckets 0 / 15 / 6 / 7; 10 traced
+  warnings with 10 distinct trace IDs, none shared.
+
+### Tests
+
+`test_diagnostics.py` expectations are literals read off the fixture or plain
+filters over the store's raw tuples, never the tools' own output. Synthetic
+stores, sealed through the real `EvidenceStore`, cover what the fixture lacks
+(degraded/unknown, response times, equal timestamps, shared traces, untyped
+errors, bucket edges, prompt-injection text). Coverage: every tool on the real
+store; empty results; unknown services; invalid and out-of-window ranges;
+invalid pagination; unknown and non-applicable metric names; gaps; equal
+timestamps; ordering; repeated and independent runs identical; every returned
+ID exists and, with full limits, every one of the 653 items is reachable;
+no hidden string (scenario ID, category, role and outcome values, both
+fingerprints) in any output; store bytes, `verify()` and the fingerprint pin
+unchanged; T4 signatures; T8 rejection; T10 in a fresh interpreter (store loaded
+from bytes, all tools on all services, no `sentinelops.simulation`,
+`evaluation`, `api`, `investigation`, LangGraph, LangChain, FastAPI, Starlette,
+httpx, requests, Ollama, OpenAI or Anthropic module loaded).
+
+**Mutation checks** (production file changed, tests run, file restored and
+compared byte for byte): 24 mutants of the tools, 23 killed. Killed include
+missing → healthy, exclusive range end, regex search, dropping zero values,
+skipping the applicability check, double-counting a bucket edge, counting
+`bool` as an integer and summarising the wrong service's liveness. The first
+run left the `None`-last ordering alive (the test's groups had different
+counts); a dedicated test now kills it. The survivor, dropping the evidence-ID
+tie-break, is equivalent for a real store: its tuples are already in ID order
+and the sort is stable. Boundary plants: `import langgraph` in a diagnostics
+module fails T1; `from sentinelops.simulation import run` fails T1 and T10; a
+`role` field on `LogRecord` fails T2 (3 tests); an `importlib` load of
+`simulation.labelling` passes T1 (static) and fails T10.
+
+| Command (from `backend/`) | Result |
+|---|---|
+| `pytest -q tests/test_diagnostics.py` | 187 passed |
+| related evidence/domain/simulation tests (11 files) | 920 passed |
+| `pytest -q tests/test_import_boundaries.py tests/test_schema_label_leakage.py` | 305 passed |
+| `pytest -q` | **3129 passed** (2836 + 187 + 20 T1 + 86 T2) |
+| `ruff check .` (repo root) | All checks passed! |
+| `ruff format --check .` | 122 files already formatted |
+| `git diff --check` | clean |
+
+**Performance** (one measurement on the development machine, mean of 200
+calls each, `order-service`, whole window, default limits): incident 0.005 ms,
+health 0.55 ms, logs 0.12 ms, metrics 0.30 ms, dependencies 0.40 ms, error
+patterns 0.21 ms. Every service tool scans the store once per call (including
+the topology-agreement check); at 653 items that is negligible, and no index
+was added.
+
+### Compromises and deferred items
+
+- **Topology is an input to every service tool**, although the brief listed
+  only the store for some. §5.3 requires `service_id` validation against the
+  topology, and the sealed store does not carry one.
+- **Truncation keeps the earliest items**; summaries and statistics still cover
+  the whole range. A "latest N" option is not provided.
+- **`shared_traces` looks across the whole incident**, not only the range, so a
+  trace that crosses the range edge is still linked.
+- **Not done here:** T9 (canary labels end to end; needs canary scenarios and
+  the investigator), the rules engine and the evidence validator, metric
+  "normal bounds" (Q-M7), and output-size limits in characters (messages are
+  bounded only by `LogEvent`'s 2,000 characters times the page size).
+- **Docs not updated:** DOMAIN_MODEL.md §0 still lists the diagnostic tools as
+  "Not implemented" and T2 as pending for tool models; AI_INVESTIGATOR.md §5.2
+  still says argument names are fixed "when the tools are built". Left for the
+  reviewer rather than changing architecture documents in this milestone.
+- The known transitive api import-boundary gap (S6.1) remains deferred.
+
+## 2026-12-17 — S8: Evidence validator and rules-based investigator
+
+A deterministic evidence validator and a deterministic, rules-based baseline
+investigator (`rules-v1`) for the Redis outage. **This is not an AI
+investigator**: no LLM, LangGraph, Ollama, FastAPI or Flutter. It is the
+baseline the AI investigator will later be compared with, using the same
+tools, validator and result/trace contracts. No S1–S7 contract, generator or
+fingerprint changed. Uncommitted.
+
+**Files created:**
+
+- `domain/claims.py`: evidence claims, a discriminated union on `kind`:
+  `HealthObservationClaim`, `LogObservationClaim` (with `AttributeMatch`),
+  `MetricObservationClaim`, `MetricChangeClaim` (baseline → later, with
+  direction); `ProposedDiagnosis` (root cause + at most 200 claims).
+- `domain/investigation.py`: `InvestigationResult` (§5.8), `InvestigationTrace`
+  (§5.9: `TraceStep`, `RuleEvaluation`), `InvestigationRecord` (result + trace),
+  `ValidationReport` (`ValidationRejection`, `Contradiction`, `EvidenceCoverage`),
+  `ConfidenceBasis`, and the enums (`InvestigationOutcome`, `AbstentionReason`,
+  `FailureReason`, `ValidationVerdict`, `RejectionCode`, `SignalAssessment`).
+- `diagnostics/validator.py`: `validate_diagnosis(proposal, *, store, topology)`.
+- `diagnostics/rules.py`: rules R1–R6, group combination, decision, confidence.
+- `diagnostics/investigator.py`: `investigate_incident(request, *, store, topology)`.
+- `tests/test_investigation.py`: 65 tests.
+
+**Files modified:**
+
+- `diagnostics/context.py`: `require_store_and_topology` and
+  `require_topology_agreement` split out of `require_context` (same checks,
+  same order; the six tools behave identically).
+- `diagnostics/__init__.py`: exports `validate_diagnosis`,
+  `investigate_incident`, `RulesInvestigationRequest`.
+- `tests/test_import_boundaries.py`: T1 scan coverage includes the five new modules.
+- `tests/test_schema_label_leakage.py`: `RulesInvestigationRequest` and
+  `ValidationReport` join the strict list; `CLAIM_MODELS` (below); the
+  six-tool coverage test names the six tools explicitly, and a new test covers
+  every model in the signature of every public diagnostics function.
+
+### Contract conflicts found, and how they were resolved
+
+The S8 brief and the approved documents disagree in four places. In each case
+the approved document wins; none was edited.
+
+1. **Location.** The brief says that investigation depends "only on domain,
+   evidence and diagnostics abstractions". DOMAIN_MODEL.md §2.1 puts "tools,
+   rules engine, evidence validator" in `diagnostics/`, ADR-012 puts
+   deterministic validation there, and T1 forbids `investigation/` →
+   `diagnostics/`. The validator, rules and investigator are therefore in
+   `diagnostics/`, and the result/trace/claim models are in `domain/`.
+   `investigation/` stays reserved for LangGraph.
+2. **Failed validation.** The brief lists it as a cause of abstention. R2 /
+   ADR-011 and §5.8 make it `failed / validation_rejected`, never
+   `abstained`. Implemented per R2.
+3. **Unsupported category.** §5.8 allows only two abstention reasons. A
+   failure that rules-v1 cannot assess is `abstained / insufficient_evidence`;
+   the explanation says that only redis_outage is supported.
+4. **Trace fields.** §5.9 names `duration`. A wall-clock time makes traces
+   non-deterministic, so `duration_ms` exists but rules-v1 leaves it `None`.
+   `rule_evaluations` is an additive trace field. `confidence` and
+   `supporting/contradicting_evidence_ids` are the additions §5.8 already
+   planned, plus a `confidence_basis`.
+
+### Evidence validator
+
+`validate_diagnosis` type-guards the proposal, the store and the topology
+(T8), checks that the topology covers the store, and returns a
+`ValidationReport`. It never raises for bad claims; every problem becomes a
+rejection with a code, a message and the evidence IDs involved. The verdict
+is `rejected` iff there is at least one rejection.
+
+Diagnosis level:
+
+- `unknown_component` / `incompatible_component`: the §5.4 component rules
+  (`validate_root_cause_component`); redis_outage needs a cache-kind service.
+- `no_supporting_evidence`: no claim survived.
+- `missing_category_signal` (redis_outage): no surviving unhealthy
+  liveness/readiness claim about the cache, and no unhealthy dependency check
+  that targets it.
+- `missing_dependency_health_evidence` (application_latency_regression,
+  §5.4.1): no surviving healthy dependency-check claim from the component to
+  one of its direct dependencies. "Normal bounds" stays open (Q-M7), so the
+  latency half is not checked.
+
+Per claim, after de-duplication (a set of frozen claims; duplicates are
+counted, not re-checked), in this order, stopping at the first failure:
+
+1. `foreign_incident_evidence` (ID prefix is not this incident) /
+   `unknown_evidence_id`. A forged ID is rejected, never ignored.
+2. `evidence_outside_window`. A sealed store cannot hold such evidence, so
+   this is defence in depth and no test reaches it.
+3. `evidence_type_mismatch`: e.g. a health claim citing a log.
+4. `claim_not_supported`: the content does not match the record (service,
+   check type, target, status; level, error type, attribute values; metric
+   present and value exactly equal; for a change, same service, baseline
+   strictly earlier, and the direction holds). An ID that exists but says
+   something else is not support.
+5. `unrelated_to_component`: evidence must be about the component, a check
+   targeting it, a direct dependent, or a dependency of a direct dependent
+   (the database a fallback lands on).
+6. `contradicted_claim`: another observation of the same signal at the same
+   instant disagrees (same check and time with a different status; same
+   service and time with a different metric value). It is recorded as a
+   `Contradiction`.
+7. `claim_contradicts_diagnosis` (redis_outage): a healthy observation of the
+   cache cited as support. Also recorded as a `Contradiction`.
+
+`EvidenceCoverage` reports cited, unique, duplicate, valid and rejected
+counts, plus the evidence types and services covered. Indexes (checks by
+service/type/target/time, snapshots by service/time) are built once per call
+from the immutable store, and are local to that call.
+
+### Rules (rules-v1)
+
+The constants are `MIN_REPEATED = 2`, `MAX_CLAIMS_PER_SOURCE = 3`,
+`HIT_RATIO_DROP_FACTOR = 0.5` and `LOAD_INCREASE_FACTOR = 1.1`. Rules know
+service kinds, check types, metric names and the `dependency` log attribute.
+They know no evidence ID, position, scenario or label.
+
+| Rule | Signal group | Supports when | Contradicts when |
+|---|---|---|---|
+| R1 `cache_reported_unhealthy` (anchor) | `component_health` | the cache's own liveness+readiness checks are `unhealthy` ≥ 2 times | checked and never unhealthy |
+| R2 `caller_dependency_unhealthy` | `caller_dependency_checks` | a caller's dependency checks on the cache are `unhealthy` ≥ 2 times in the fault period | callers' checks in the period are healthy (both kinds → `mixed`) |
+| R3 `caller_cache_error_logs` | `caller_error_logs` | an error type with the repeated attribute `dependency=<cache>` (from `analyse_error_patterns`), confirmed on warning+ events from `query_service_logs` | never |
+| R4 `cache_hit_ratio_drop` | `caller_cache_metrics` | the lowest `cache_hit_ratio` in the period is < 0.5 × the last value before it | observed on both sides, no drop |
+| R5 `cache_fallback_increase` | `caller_cache_metrics` | the highest `cache_fallback_requests_per_s` in the period is above the last value before it, and > 0 | observed on both sides, no rise |
+| R6 `database_load_increase` | `downstream_load` | a database the callers use serves > 1.1 × its last `db_queries_per_s` before the period | never |
+
+The **fault period** runs from R1's first to its last unhealthy check. A
+metric rule with no point on one side is `not_observed`. Groups combine
+their rules as follows: support plus contradiction gives `mixed`; otherwise
+the strongest of supports > mixed > contradicts > neutral > not observed.
+
+### Decision and abstention
+
+The investigator never forces an answer:
+
+- no cache anchored by R1 → `abstained / insufficient_evidence`; the
+  explanation says that only redis_outage is assessed.
+- more than one cache anchored → `abstained / contradictory_evidence`.
+- `corroborating` = supporting groups other than the anchor;
+  `contradicting` = contradicting or mixed groups.
+- `contradicting > 0` and `contradicting >= corroborating` →
+  `abstained / contradictory_evidence`.
+- `corroborating == 0` → `abstained / insufficient_evidence`.
+- otherwise propose: the root cause plus the claims of the supporting rules
+  in fully supporting groups, then `validate_diagnosis`. Accepted gives
+  `diagnosed`. Rejected gives `failed / validation_rejected`, and the trace
+  keeps the proposal and the rejections.
+- a `DiagnosticError` from a tool gives `failed / tool_error`, with the error
+  recorded on its step.
+
+### Confidence
+
+```
+score = supported / (groups_total + 1)            # coverage, smoothed: never 1.0
+      × valid_claims / unique_claims              # validator acceptance
+      × supported / (supported + contradicting)   # agreement
+```
+
+The score is rounded to 4 decimals. It counts independent signal groups,
+not rules: R4 and R5 share a group, and adding rules to a group cannot raise
+the score (this is tested). On a diagnosis, the validation factor is always
+1, because any rejection gives `failed`. It is in the formula, and recorded
+in `ConfidenceBasis`, so that the LLM investigator, which may be partially
+correct, is scored the same way. The score is a documented heuristic, not
+a calibrated probability.
+
+### Trace
+
+Every tool call is a real call, recorded as a `TraceStep` with these fields:
+
+- `tool_name`
+- `input_json`: the request exactly as sent
+- a generic `output_summary`
+- `evidence_ids`: sorted IDs from output fields named `*evidence_id(s)`,
+  collected by key and never by scanning free text, since log messages are
+  untrusted
+- `error`
+- `duration_ms`: `None`
+
+A test replays every step's input through the tool and gets the same IDs.
+`rule_evaluations` holds one entry per rule per candidate, with its
+assessment, supporting and contradicting IDs, and detail. The trace also
+holds the proposal, the `ValidationReport` and `final_outcome`.
+`InvestigationRecord` cross-checks the result and the trace: same IDs and
+outcome; `validation_rejected` only with a rejected validation; a diagnosis
+equal to the accepted proposal; supporting IDs ⊆ validated IDs.
+
+Excerpt from the real run (12 steps):
+
+```
+0 get_incident_details   {"incident_id":"INC-AB4B24"}                          0 IDs
+1 get_service_health     {"…","service_id":"redis-cache","max_observations":200}  50 IDs
+2 inspect_dependencies   {"…","service_id":"redis-cache"}                     0 IDs
+3 get_service_health     inventory-service                                    100 IDs
+4 analyse_error_patterns inventory-service                                    12 IDs
+5 query_service_logs     inventory-service, warning+, "CacheUnavailableError" 28 IDs
+6 get_service_metrics    inventory-service, hit ratio + fallback              25 IDs
+7–10                     the same four for order-service
+11 get_service_metrics   database, db_queries_per_s                           25 IDs
+R1 supports: 38 of 50 liveness/readiness checks unhealthy, 10:30 to 12:00
+R2 supports: 38 caller checks on redis-cache in the fault period; 0 healthy
+R3 supports: CacheUnavailableError attributed to redis-cache
+R4 supports: cache_hit_ratio: 2 services compared, 2 decreased
+R5 supports: cache_fallback_requests_per_s: 2 services compared, 2 increased
+R6 supports: db_queries_per_s: 1 service compared, 1 increased
+```
+
+### Real Redis result (`INC-AB4B24`)
+
+- outcome `diagnosed`; root cause `redis_outage` on `redis-cache`. This
+  matches the GroundTruth, which the test reads only after the run returns.
+- confidence 0.8333: basis 5 of 5 groups supported, 0 contradicting, 23 of
+  23 claims valid, so 5/6 × 1 × 1.
+- 24 supporting evidence items: 12 HC, 6 LOG, 6 MET, across redis-cache,
+  order-service, inventory-service and database. There are no contradicting
+  IDs.
+- the store fingerprint is unchanged (`3dd2dd35…`).
+- the investigation ID `INV-B24046306894` is a SHA-256 of the incident and
+  the investigator name. Repeated runs and a freshly simulated store give
+  byte-identical records.
+
+### Security and isolation
+
+- No GroundTruth, simulation or registry import (T1 covers the new modules).
+  The T10 fresh-interpreter run loads no `simulation`, `evaluation`, `api`,
+  `investigation`, LangGraph, LangChain, FastAPI, Ollama or httpx module.
+- T8: `GroundTruth`, `SimulationOutput`, `ObservableEvidence`, look-alikes
+  and dicts are rejected as store, topology or request. T4: the signatures
+  admit only the request or proposal, the store and the topology.
+- T2: `RulesInvestigationRequest` and `ValidationReport` are strict. The
+  `CLAIM_MODELS` (`ProposedDiagnosis`, `InvestigationResult`,
+  `InvestigationTrace`, `InvestigationRecord`) carry the investigator's own
+  claim, so they may use the `root_cause` name and the `RootCauseCategory`
+  values, and nothing else on the label list: no roles, no `diagnose`/
+  `abstain`, and no other forbidden name. A test confirms that the allowance
+  is needed (matching is by exact token, so `diagnosed` ≠ `diagnose`).
+- The real record contains no scenario ID, no GroundTruth or store
+  fingerprint, and no evidence-role value.
+- There is no execution, network or file I/O, and the store is read only.
+
+### Tests and mutation check
+
+`test_investigation.py` (65) covers:
+
+- validator acceptance, and each rejection code except the unreachable
+  window code
+- duplicates; same-time contradictions in checks and metrics
+- the §5.4.1 rule, and T8 on the validator
+- the decision table and the confidence formula
+- the group rule ("more rules ≠ more confidence")
+- the real diagnosis, with independent claim re-checks, and the replay of
+  trace steps
+- determinism, the store being unchanged, and leakage
+- synthetic abstentions: cache down alone; a database failure with the
+  cache healthy; an empty store; healthy callers; callers disagreeing; a
+  single blip; two unhealthy caches; unchanged metrics → diagnosed with
+  reduced confidence (0.375)
+- a forged claim injected through a rule → `failed / validation_rejected`
+- a tool error → `failed / tool_error`
+- the result and record invariants, T4, T8 and T10
+
+Mutation check:
+
+- 21 hand-made mutants over the rules, investigator and validator; 20 were
+  killed.
+- the `MIN_REPEATED` mutant survived at first, and a single-blip test was
+  added to catch it.
+- one survivor is equivalent: using `cited_evidence_ids()` instead of
+  `valid_evidence_ids` for support. These are equal whenever the verdict is
+  accepted, which is the only case that reaches a diagnosis.
+
+### Validation
+
+- `test_investigation.py`: 65 passed.
+- investigation + diagnostics + boundaries + leakage: 586 passed.
+- full suite: 3223 passed (3129 before S8, plus 94).
+- `ruff check .`: clean; `ruff format --check .`: 128 files formatted;
+  `git diff --check`: clean.
+
+### Performance (real store, this machine, Python 3.13)
+
+- 12 tool calls per investigation.
+- 431 distinct evidence IDs returned by those calls, of 653 in the store.
+- 23 claims and 24 evidence items checked by the validator.
+- `investigate_incident` wall time: median 4.16 ms, min 4.05 ms, max 4.80 ms
+  over 50 runs.
+- `tracemalloc` peak: 639 KiB for one run. This counts Python allocations
+  only, and is a rough figure rather than RSS.
+- Each tool still filters the store's per-type tuples on every call. There
+  is no shared index across calls, which keeps the tools independent; at 12
+  calls over 653 items this is not worth optimising. The validator builds its
+  two indexes once per call.
+
+### Compromises and limitations
+
+- One category only. Database exhaustion, dependency latency and
+  application regression are not assessed; rules-v1 abstains on them.
+- The thresholds are fixed heuristics, chosen in advance and not fitted.
+  They work on one scenario, and generalisation is untested until more
+  scenarios exist.
+- Callers are the topology's direct dependents of a cache. The rules trust
+  the service kind from the topology.
+- R3 depends on the `dependency` log attribute. A system that does not tag
+  logs that way gives `neutral`, not support.
+- The confidence formula is a heuristic and is not calibrated.
+- `duration_ms` is not recorded, by choice (deterministic traces).
+- Pending: review of the four contract resolutions; T9 canaries; Q-M7
+  normal bounds. Nothing is staged or committed.
+
+## 2026-12-18 — S9: LangGraph AI investigator with local Ollama
+
+The first model-based investigator (`graph-v1`): one LangGraph workflow in
+`sentinelops.investigation`. It calls the six diagnostic tools, keeps an
+explicit JSON-safe state and hands its structured answer to the S8
+deterministic validator. It runs locally against Ollama (`qwen2.5:3b`,
+already installed; nothing was downloaded). Tests use injected model doubles
+and never need Ollama. Not production-ready, and its confidence is not
+calibrated. Uncommitted.
+
+### Environment inspected first
+
+- Branch `main` at `76d79d5`; S7/S8 still uncommitted, as reported.
+- Python 3.13.18 in `.venv` (uv-managed, no pip). Apple M1 Pro, 16 GB.
+- Ollama 0.40.0 installed (Homebrew); the server was not running. I started
+  `ollama serve` on 127.0.0.1 for the real runs.
+- Local models: `qwen2.5:3b` (3.1B, Q4_K_M, 1.93 GB, tools capability,
+  32k context), `qwen2.5vl:3b` (3.8B, Q4_K_M, 3.2 GB), `nomic-embed-text`.
+- LangGraph was not installed. I installed `langgraph` 1.3.4 with uv, which
+  brought in `langchain-core` 1.9.5, `langsmith`, `httpx` and others: 32
+  packages, all free. `langchain-ollama` and the `ollama` Python package
+  were **not** added: the local HTTP API needs only `urllib`.
+
+### Contract conflicts and how they were resolved
+
+1. **T1 versus the architecture diagrams.** T1 allowed `investigation` to
+   import only `domain` and `evidence`. AI_INVESTIGATOR.md §2 and
+   DOMAIN_MODEL.md §2 both draw the agent calling the tools and the
+   validator, and the §2.2 table forbids only `simulation` and
+   `evaluation`. Resolution: T1 now allows `investigation → diagnostics`,
+   and in return restricts `investigation`'s third-party imports to stdlib,
+   pydantic and langgraph (LangChain, LangSmith, requests, httpx, Ollama,
+   OpenAI and Anthropic clients are all rejected).
+2. **"Validate claims → not enough → gather more"** in the S9 brief versus
+   §3.3 / R2 (a validation rejection is terminal and not retried).
+   Resolution: validation runs exactly once. The "enough evidence?" loop is
+   a deterministic `evaluate_sufficiency` node *before* the diagnosis: if
+   the model concludes without having seen any evidence ID, it is sent back
+   once.
+3. **Ollama unavailable** has no `FailureReason` in §5.8. Resolution:
+   `ModelUnavailableError` is raised (before any step, by
+   `check_available`), never turned into an outcome. Adding a
+   `model_unavailable` reason would change §5.8 and needs review.
+4. **Model calls in the trace.** `TraceStep` is "one diagnostic tool call";
+   §3.3 says formatting attempts are trace steps. Resolution: additive
+   `InvestigationTrace.model_turns` (one `ModelTurn` per model call: phase,
+   parsed, unvalidated hypothesis, action, linked tool step, excerpt,
+   tokens, duration) and `settings` (`InvestigatorSettings`: non-sensitive
+   model and limit configuration). Tool steps stay tool steps.
+5. **"Agent may only cite IDs it has seen" (§4)** had no enforcement point.
+   Resolution: `validate_diagnosis(..., observed_evidence_ids=None)` with a
+   new rejection code `evidence_not_observed`. It is optional: rules-v1
+   behaviour and records are unchanged.
+
+### Files
+
+Created:
+- `investigation/__init__.py`: the public surface.
+- `investigation/model.py`: `ChatModel` protocol, `ChatMessage`,
+  `ModelReply` (with `truncated`), `ModelIdentity`, and the errors
+  `ModelUnavailableError`, `ModelTimeoutError` and `ModelResponseError`.
+- `investigation/ollama.py`: `OllamaConfig` and `OllamaChatModel`
+  (stdlib HTTP, loopback only).
+- `investigation/tools.py`: the allowlist, argument validation, execution,
+  rendering and fencing.
+- `investigation/schemas.py`: `AgentAction` and `DiagnosisOutput`, plus the
+  JSON schemas sent to the runtime.
+- `investigation/prompts.py`: the system prompt and harness messages.
+- `investigation/state.py`: `InvestigationState`, `Message`, `Observation`,
+  `PendingCall` and `Terminal`.
+- `investigation/graph.py`: nodes, routing, limits and record assembly.
+- `investigation/investigator.py`: `investigate_with_model` and
+  `ModelInvestigationRequest`.
+- `backend/scripts/compare_investigators.py`: the evaluation harness. It
+  writes `evaluation/reports/s9_redis_comparison.json`.
+- Tests:
+  - `tests/ai_doubles.py`: scripted model doubles.
+  - `tests/test_ai_investigator.py` (71).
+  - `tests/test_t9_canaries.py` (6).
+
+Modified:
+- `domain/investigation.py`: `ModelTurn`, `ModelTurnPhase`,
+  `InvestigatorSettings`, the two additive trace fields and
+  `RejectionCode.EVIDENCE_NOT_OBSERVED`.
+- `diagnostics/validator.py`: the `observed_evidence_ids` check.
+- `pyproject.toml`: adds `langgraph>=1.3,<2.0`.
+- Tests:
+  - `test_investigation.py`: the T4 hint for the new keyword, plus one
+    test.
+  - `test_import_boundaries.py`: the investigation rule and its
+    allow-list.
+  - `test_schema_label_leakage.py`: AI models covered.
+
+### Graph
+
+```
+START → initialize → retrieve_incident → agent
+agent ─┬─ terminal (limit, timeout, model error) → finalize
+       ├─ call_tool / unparseable reply → select_tool
+       └─ conclude → evaluate_sufficiency
+select_tool ─┬─ valid → execute_tool
+             ├─ rejected (counted) → agent
+             └─ over the tool limit → finalize
+execute_tool ─┬─ ok → store_evidence → agent
+              ├─ DiagnosticInputError (§5.3) → agent
+              └─ any other exception → finalize          (failed / tool_error)
+evaluate_sufficiency ─┬─ nothing seen yet, first time → agent
+                      └─ otherwise → diagnose
+diagnose ─┬─ unparseable/truncated, retries left → diagnose   (format retry)
+          ├─ diagnosis, supported category → validate_claims
+          └─ abstention / unsupported category / retries spent / timeout → finalize
+validate_claims → finalize → END
+```
+
+| Node | Kind | Responsibility |
+|---|---|---|
+| initialize | deterministic | system prompt; topology summary (domain fields only) |
+| retrieve_incident | deterministic | `get_incident_details` (trace step 0, not counted against the model's budget); task message with fenced incident details |
+| agent | LLM | wall-clock and iteration checks; one call with the action schema; hypothesis recorded as a model turn |
+| select_tool | deterministic | counts the request; tool-call limit; allowlist; strict argument parsing; duplicate-call rejection |
+| execute_tool | deterministic | runs the tool on the bound store and topology; input errors are counted rejections; any other exception is terminal |
+| store_evidence | deterministic | appends the fenced result and the budget note; updates `evidence_ids_seen` |
+| evaluate_sufficiency | deterministic | at most one push-back when no evidence has been seen |
+| diagnose | LLM + parse | `DiagnosisOutput` with bounded format retries; unsupported category → abstention; abstention → abstention |
+| validate_claims | deterministic | `validate_diagnosis` with `observed_evidence_ids` |
+| finalize | deterministic | `InvestigationRecord` |
+
+**Termination:**
+- Every cycle passes through `agent` (iteration limit) or `diagnose`
+  (`1 + max_format_retries`).
+- `recursion_limit = 2 + 4·max_iterations + attempts + 13` is a second
+  bound. A test runs the longest legal path.
+
+**Limits** (`InvestigatorLimits`; values are configuration, Q6):
+
+| Limit | Value |
+|---|---|
+| max_iterations | 12 |
+| max_tool_calls | 10 |
+| max_format_retries | 2 |
+| max_wall_clock_s | 900 |
+| max_observation_chars | 6000 |
+| chars_per_token | 2.5 |
+
+**Context guard.** Before each model call, if the prompt is larger than
+`(context − max_output) × 2.5` characters, the run ends
+`failed / step_limit_exceeded`. Ollama otherwise silently drops the oldest
+messages, which could include the system rules.
+
+### State (`InvestigationState`)
+
+The fields are listed in the code. Their properties:
+- Everything is JSON-safe: strings, numbers, lists and frozen domain models.
+- No evidence objects, store, topology or model handle; those are bound into
+  the node closures (`Dependencies`).
+- `extra="forbid"`.
+- There is no field for scenario, seed, roles, ground truth, expected outcome
+  or fingerprint.
+- A test validates, serialises, pickles and deep-copies the state after every
+  node.
+- T2 found a chat-message field named `role` (a reserved label name), so it
+  is now called `author`.
+
+### Model integration
+
+- `OllamaConfig` defaults:
+
+  | Setting | Default |
+  |---|---|
+  | model | `qwen2.5:3b` |
+  | base URL | `http://127.0.0.1:11434` |
+  | temperature | 0 |
+  | sampling seed | 7 |
+  | context | 32,768 tokens |
+  | max output | 2,048 tokens |
+  | request timeout | 180 s |
+  | keep_alive | 10 m |
+
+- Constructing a config fails for a non-loopback, https, path-bearing or
+  credentialed URL.
+- Requests ignore proxy environment variables.
+- Only `GET /api/tags` and `POST /api/chat` are used; there is no pull. A
+  missing model gives `ModelUnavailableError`, with the `ollama pull`
+  command quoted as something that needs approval.
+- Structured output uses Ollama `format` with a JSON schema (grammar
+  constrained). The reply is still parsed strictly.
+- `done_reason == "length"` sets `truncated`. The agent records it as an
+  unparseable action; the diagnosis step uses a format retry.
+- LangSmith tracing environment variables make the investigator refuse to
+  run (`InvestigationConfigError`). A test refuses every socket connect
+  during a full investigation, and none is attempted.
+
+### Prompt injection protections
+
+- Instructions are code. The system prompt is byte-identical in every call
+  (tested under attack). Untrusted text (incident title, log messages,
+  attributes, error types, check details) reaches the model only inside
+  `BEGIN/END UNTRUSTED DATA <tag>` fences.
+- The tag is `sha256(payload)[:16]`, and the payload is single-line JSON
+  (newlines escaped). Content can neither add lines nor know its own tag. A
+  forged `END UNTRUSTED DATA …` line in a log stays an inert string (tested).
+- The allowlist is a dict lookup on six names. Unknown names
+  (`run_shell`, `get_ground_truth`, `__import__`, `../etc/passwd`,
+  `Get_Service_Health`, `remediate_restart`) are rejected, counted and
+  never executed (a spy proves no tool function ran). `incident_id` cannot
+  be overridden. Arguments are parsed by the strict request models.
+- Limits, routing and validation are code. An injected "max_tool_calls=1000"
+  changes nothing (tested).
+- Out-of-scope categories proposed by the model are abstentions, never
+  diagnoses. A redis diagnosis still needs records that match.
+- Metric snapshots are enum-keyed floats and cannot carry text (tested).
+  The injection channels are logs (message, error type, attributes) and
+  health-check `detail`, and all of them are fenced.
+
+### Confidence
+
+The S8 formula and the same five signal groups apply, so the two
+investigators are comparable.
+
+| Input | Source |
+|---|---|
+| supported groups | groups with at least one **validated** claim (a claim → group mapping by type, check and metric) |
+| contradicting groups | groups of the IDs the model itself cited against its answer, kept only if shown and existing |
+| model-stated confidence | none is requested or used |
+
+### Validation of S9
+
+- `test_ai_investigator.py`: 71 passed. `test_t9_canaries.py`: 6 passed.
+- Focused set (AI, T9, S8, S7, T1, T2): 702 passed.
+- Full suite: 3339 passed (3223 before S9).
+- `ruff check .`: clean. `ruff format --check .`: 140 files.
+  `git diff --check`: clean.
+
+### Known limitations
+
+- Prompts were adjusted five times while running against the very scenario
+  that is evaluated. The changes were general (method guidance, validator
+  rules, how to fill a claim), but this is still tuning on the test set.
+- Only redis_outage can be validated. The other categories become
+  abstentions.
+- Evidence reduction (head and tail of lists, 240- or 80-character
+  strings, 6,000 characters) can hide items. Tools report what was left
+  out, but the model must ask again.
+- Real-model results are from one scenario and one machine, and are not
+  statistically meaningful.
+- An Ollama failure mid-run raises and loses the partial trace.
+- T9 is an isolation check, not a sandbox: it shows that these channels
+  stay clean, not that no channel exists.
+
+## 2026-12-18 — S9.1: evidence-grounded claim construction
+
+S9's model reached the right hypothesis but wrote its own claim fields. In the
+inspected run it cited one real ID (`HC-0420`) seven times, each with invented
+service, target and check type, and the validator rejected all of them. S9.1
+changes **who writes the facts**. The model now names a record, the
+observation and its reading; a deterministic constructor copies every fact
+from the stored record; the unchanged S8 validator then judges the claims.
+Validation is not weakened: a construction rejection is an extra way to fail,
+never a way to pass. Uncommitted.
+
+### Phase 1: the contract as implemented (not as reported)
+
+- `domain/claims.py`: four claim types, frozen, strict, `extra="forbid"`.
+
+  | Claim type | Fields |
+  |---|---|
+  | `HealthObservationClaim` | `evidence_id`, `service_id`, `check_type`, `target_service_id`, `status` |
+  | `LogObservationClaim` | `evidence_id`, `service_id`, `level`, `error_type`, `attributes` (key/value pairs) |
+  | `MetricObservationClaim` | `evidence_id`, `service_id`, `metric_name`, `value` |
+  | `MetricChangeClaim` | `baseline_evidence_id`, `evidence_id`, `service_id`, `metric_name`, `direction` |
+
+- **In S9 the model generated every one of these fields**, including `kind`.
+  `DiagnosisOutput.claims` was the `EvidenceClaim` union itself (max 30),
+  and the graph passed it to `ProposedDiagnosis` unchanged.
+- The validator (`diagnostics/validator.py`) compares each field with the
+  record (`claim_not_supported` names the mismatching fields), then checks
+  relevance, contradictions and the category signal. It was correct, and it
+  is unchanged in S9.1.
+- One finding differed from the S9 report's wording. The S9 report said the
+  model "restated" claims; in fact the model also chose the claim **kind**,
+  so it could pair any ID with any claim type. The validator caught that too
+  (`evidence_type_mismatch`).
+
+### Phase 2: proposal contract (`domain/claims.py`, additive)
+
+The fields come from the existing evidence models. There is no new
+vocabulary: one observation per claim type.
+
+| `observation` | Model gives | Applies to | Built claim |
+|---|---|---|---|
+| `health_status` | `evidence_id`, `asserted_status: HealthStatus` | `HealthCheckResult.status` | `HealthObservationClaim` |
+| `log_level` | `evidence_id`, `asserted_level: LogLevel` | `LogEvent.level` | `LogObservationClaim`, `attributes=()` |
+| `metric_value` | `evidence_id`, `metric_name: MetricName` | `MetricSnapshot.values[name]` | `MetricObservationClaim` |
+| `metric_change` | `baseline_evidence_id`, `evidence_id`, `metric_name`, `asserted_direction` | two snapshots | `MetricChangeClaim` |
+
+- All four models are frozen, strict and `extra="forbid"`, and form a
+  discriminated union `ClaimProposal` on `observation`.
+- IDs use the domain `EvidenceId` pattern.
+- At most 20 proposals; the prompt asks for 12 or fewer.
+- No dicts and no free text per claim.
+- A test asserts the models have no factual field (service, target, check
+  type, status, level, error type, attributes, message, timestamp, value,
+  direction).
+- **The "interpretation" is the asserted reading** (status, level,
+  direction). It is *checked* against the record and never copied. This keeps
+  the model committed to what it believes the record shows. Without it, any
+  observed ID would become a faithful claim and the model's understanding
+  would go untested.
+- `metric_value` asserts nothing: the model only picks which metric.
+
+### Phase 3: constructor (`diagnostics/claim_construction.py`)
+
+`construct_claims(root_cause, proposals, *, store, observed_evidence_ids)` →
+`Construction(report, proposal | None)`. It is plain Python: no model, no
+ground truth. Its type checks follow T4.
+
+Per proposal, in order, stopping at that proposal's first failure:
+
+1. **Repeats.** The same `key()` again is `duplicate_proposal` (same
+   reading) or `conflicting_proposals` (different reading), with
+   `related_index` pointing at the first.
+2. **ID checks.** `unknown_evidence_id` if the record does not exist;
+   `evidence_not_observed` if it exists but was never shown.
+3. **Applicability** (`property_not_applicable`): the record type must
+   fit, the metric must be present, a series must be one service, and the
+   baseline must be strictly earlier. Ordering uses the records'
+   timestamps; the model provides none.
+4. **Reading** (`interpretation_not_supported`): the asserted status, level
+   or direction must match the record. A metric that did not change is also
+   refused. A mismatch is never corrected.
+5. **Build** the claim from the record's fields only.
+
+**All or nothing.** If any proposal is refused, no claim is built and the
+validator is not called. Validating the survivors would turn an invalid
+answer into a smaller valid one, which is exactly the silent conversion the
+brief forbids.
+
+### Phase 4: flow and failure semantics
+
+```
+diagnose → construct_claims ─┬─ all grounded → validate_claims → finalize
+                             └─ any refused ─→ finalize   (failed / validation_rejected)
+```
+
+- **New node `construct_claims`.** The graph now has 11 nodes, and
+  `recursion_limit` gains one node. In restated mode the node only wraps the
+  model's claims into `ProposedDiagnosis`, as S9 did.
+- **Refused construction.** It ends `failed / validation_rejected`. It is
+  not `invalid_model_output` (that means "did not parse") and never
+  `abstained` (R2). No retry is made, and the model never sees the
+  rejection codes.
+- **Trace.** `InvestigationTrace.claim_construction`
+  (`ClaimConstructionReport`: `root_cause`, `proposals`, `rejections`) is
+  additive. It has two invariants:
+  - a refused construction has no `proposed_diagnosis` or `validation`;
+  - an accepted construction is the proposed diagnosis, claim by claim.
+- **R2 in `InvestigationRecord`.** `validation_rejected` now accepts either
+  form of auditable rejection: a validator rejection or a refused
+  construction. **This relaxes a §5.9 invariant and needs review.**
+  Without it, a refused construction would have to be faked as a validator
+  report, or validated anyway.
+- **Root cause.** It still goes only through `validate_diagnosis`:
+  component fit, relevance, contradictions and category signal. Tests show
+  that faithful but insufficient claims are rejected
+  (`missing_category_signal`, `claim_contradicts_diagnosis`,
+  `incompatible_component`).
+
+### Modes and names
+
+- **`ClaimMode.GROUNDED`** (default) → investigator `graph-v1.1`.
+- **`ClaimMode.RESTATED`** → `graph-v1`, kept unchanged as the ablation
+  baseline so both can be measured on the same data in the same session.
+- `investigate_with_model(..., claim_mode=...)` takes the mode. The
+  investigation ID hashes the investigator name, so the two modes never
+  share an ID.
+- The rules investigator (`rules-v1`) and the validator are unchanged.
+
+### Files
+
+Created:
+- `src/sentinelops/diagnostics/claim_construction.py`
+- `tests/test_grounded_claims.py` (48 tests)
+- `evaluation/reports/s9_1_grounded_comparison.json`
+
+Modified:
+- Source:
+  - `domain/claims.py`: proposal models.
+  - `domain/investigation.py`: construction report, trace field, R2.
+  - `diagnostics/__init__.py`: docstring.
+  - `investigation/schemas.py`: `GroundedDiagnosisOutput` and its schema.
+  - `investigation/prompts.py`: `GROUNDED_DIAGNOSIS_INSTRUCTIONS`.
+  - `investigation/graph.py`: `ClaimMode`, the new node, routing and names.
+  - `investigation/state.py`: `construction`, phase `constructing`.
+  - `investigation/investigator.py`: `claim_mode`.
+  - `investigation/__init__.py`: exports and docstring.
+- Tests:
+  - `tests/ai_doubles.py`: `competent_script(grounded=True)`.
+  - `tests/test_ai_investigator.py`: pinned to restated mode; graph edges,
+    signature and name updated.
+  - `tests/test_t9_canaries.py`: both modes plus a refused construction.
+  - `tests/test_schema_label_leakage.py`: new models covered.
+  - `tests/test_import_boundaries.py`: new module listed.
+- Scripts: `scripts/compare_investigators.py`, which now covers both modes,
+  precision and aggregates.
+
+### Results
+
+- **Tests:**
+  - `test_grounded_claims.py`: 48 passed. The 18 required cases are all
+    covered, plus an exact-match test over all 425 health checks, 128 logs
+    and 600 metric values of the redis store.
+  - `test_ai_investigator.py`: 71, pinned to restated mode.
+  - `test_t9_canaries.py`: 9 (was 6).
+  - Full suite **3431 passed** (3339 after S9).
+  - `ruff check .` clean; `ruff format --check .` 143 files; `git diff --check`
+    clean.
+- **Real model** (details in AI_EXPERIMENTS.md):
+
+  | Investigator | Accepted | Mean time | Why it failed |
+  |---|---|---|---|
+  | rules-v1 | 1/1 | — | — |
+  | graph-v1 (restated) | 0/3 | 67 s | validator |
+  | graph-v1.1 (grounded) | 0/3 | 67 s | constructor: 30 misreadings and 6 unobserved IDs over 3 runs |
+
+  No invented fact reached a claim. **No outcome improvement.**
+
+### Known limitations
+
+- **All or nothing** makes one misreading fatal. That is the deliberate
+  trade-off (see CHALLENGES_AND_SOLUTIONS).
+- **R2 relaxation.** `validation_rejected` without a `ValidationReport`
+  (refused construction) is a §5.9 change pending review.
+- **Log claims carry no attributes** in grounded mode, so a log's
+  dependency attribute is never asserted. The validator never needed it.
+- **`metric_value` asserts nothing.** The model only picks the metric; a
+  meaningless choice is caught only by relevance and category rules.
+- **The restated mode stays in production code** as an ablation baseline.
+  Remove it once the comparison is no longer needed.
+- **Tuning on the test set.** The redis scenario remains the only scenario,
+  and it was used for tuning.
+
+## 2026-12-18 — S9.2: rules-guided AI investigation
+
+### Design (ADR-016)
+
+The model's role changed from explorer and author to reviewer of
+deterministic candidates. The S9 and S9.1 results motivated this: 0/3
+accepted, with misread pre-outage records and IDs made up by counting.
+
+### Files
+
+- `diagnostics/investigator.py`: the cache evaluation was extracted to a
+  module-level `evaluate_cache`, shared by rules-v1 and the candidate
+  analysis. The rules-v1 record is byte-identical.
+- `diagnostics/candidates.py` (new):
+  - `analyse` runs R1–R6 for every cache;
+  - `build_bundles` copies record fields into `EvidenceFact`s from the IDs
+    the rules cited;
+  - `observed_facts` builds facts for records a later tool call showed.
+- `domain/investigation.py` (additive): `EvidenceFact`, `RuleSummary`,
+  `GroupAssessment`, `OmittedFacts`, `CandidateBundle`, `CandidateAnalysis`,
+  `ReviewVerdict`, `CandidateReview`; `FailureReason.MODEL_UNAVAILABLE`;
+  `ModelTurnPhase.REVIEW`; `InvestigatorSettings.max_evidence_requests`;
+  trace fields `candidate_analysis` and `reviews` (excluded when unused).
+- `investigation/schemas.py`:
+  - `EvidenceRequest` and `ReviewOutput` (decoding order: reasoning first,
+    decision last), with the `diagnoses`, `consistent` and `abstention()`
+    helpers;
+  - `REVIEW_SCHEMA` and `REVIEW_CONCLUDE_SCHEMA`.
+- `investigation/review.py` (new): `review_problems` (unknown candidate,
+  unknown or unshown IDs) and `review_record`.
+- `investigation/prompts.py`:
+  - `DATA_SAFETY` and `EVIDENCE_RULES` were extracted; the S9 prompts are
+    byte-identical (hash-checked);
+  - new: `GUIDED_SYSTEM_PROMPT`, `guided_task_message`,
+    `evidence_update_message`, `guided_budget_note`,
+    `review_retry_message`.
+- `investigation/graph.py`:
+  - `Strategy` (RULES_GUIDED default, EXPLORATORY), `GUIDED_INVESTIGATOR =
+    "graph-v2"`, `InvestigatorLimits.max_evidence_requests = 3`;
+  - nodes `analyse_evidence` and `review`;
+  - guided routing back through `select_tool`, `execute_tool` and
+    `store_evidence`;
+  - `ModelUnavailableError` mid-run becomes FAILED;
+  - the competing and rules-abstention gates.
+- `investigation/state.py`: `Phase.REVIEWING`, `ReviewAction`, and the
+  review counters.
+- `investigation/investigator.py` and `__init__.py`: the `strategy`
+  parameter (RULES_GUIDED requires GROUNDED) and the export.
+- `scripts/compare_investigators.py`:
+  - covers all 4 investigators and the 6 injection variants;
+  - records timings, records examined and presented, and harness RSS;
+  - adds an evaluation-only counterfactual for graph-v2's final claims.
+
+### Exact graph
+
+```
+START → initialize → retrieve_incident → analyse_evidence
+analyse_evidence → review | finalize (tool error, no candidate)
+review → select_tool (request) | review (retry) | construct_claims (diagnosis)
+       | finalize (abstention, withheld, limit, model error)
+select_tool → execute_tool | review | finalize
+execute_tool → store_evidence | review | finalize
+store_evidence → review
+construct_claims → validate_claims | finalize
+validate_claims → finalize → END
+```
+
+The exploratory path is unchanged (agent → … → diagnose).
+
+### Results
+
+- Real model: graph-v2 abstained in 3/3 runs, from an inconsistent
+  verdict and recommendation. Its claims would have validated in all 3.
+  Details are in `AI_EXPERIMENTS.md`.
+- Tests: 3546 passed.
+
+### Known limitations
+
+- graph-v2 can never diagnose beyond rules-v1, because of the
+  rules-abstention gate.
+- Only `redis_outage` candidates exist.
+- The verdict and recommendation fields are redundant.
+- Injection was not exercised against the real model in graph-v2, because
+  no log query succeeded.

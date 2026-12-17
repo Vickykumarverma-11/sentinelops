@@ -211,3 +211,156 @@
 - **Coverage is information.** Redis readiness is emitted (unhealthy) rather
   than dropped during the outage: a check that disappears only during an
   incident is itself a signal.
+
+## Diagnostic tools that cannot see the answer (S7, 2026-12-17)
+
+- **Tools observe; they do not conclude.** None of the six tools names a cause,
+  a category or a faulty component. If a tool did, the agent would be graded
+  on the tool's answer, not its reasoning, and the separate evidence validator
+  would be checking the tool against itself.
+- **Missing is a state, not a default.** "No check in this range" is
+  `no_observation`, never `healthy`. The cheapest wrong answer in incident
+  response is reading silence as health.
+- **Allow-list the inputs at run time.** Type hints don't stop anyone passing
+  the ground truth. Every tool checks `type(x) is SealedEvidenceStore` (not a
+  duck-type, not a subclass) before reading anything, and a test feeds it the
+  `GroundTruth`, the `SimulationOutput` and a look-alike.
+- **Static and runtime boundaries catch different bugs.** An `importlib` load
+  of a hidden module passes the AST import test and fails the fresh-interpreter
+  `sys.modules` test. Both are needed, and planting each violation proved it.
+- **Separate observed from calculated.** Metric reports carry the copied
+  points and, in a different field, the statistics over them. Nothing is
+  interpolated, and statistics never mix units.
+- **Counting events is not counting occurrences.** In the redis fixture,
+  18 summary lines stand for 259,190 cache failures (about 14,400 each). The tool sums integer attributes generically
+  instead of hard-coding the simulator's attribute name.
+- **Mutation testing finds weak assertions, not only missing tests.** A test
+  commented "equal counts order by type" had groups of different sizes, so
+  breaking that ordering changed nothing. One surviving mutant was equivalent
+  (a redundant tie-break on already-sorted data), and the log says so instead
+  of forcing a fake kill.
+
+## A rules baseline that is allowed to say "I don't know" (S8, 2026-12-17)
+
+- **Build the boring baseline first.** rules-v1 uses the same tools,
+  validator and result contract the LLM investigator will use. It is not AI.
+  It is the yardstick: an LLM that cannot beat six explicit rules on the
+  same evidence has not earned its cost.
+- **Validate claims, not IDs.** An evidence ID that exists proves nothing.
+  The validator re-reads the record and checks that it says what the claim
+  says (status, level, attribute, exact metric value, direction of change).
+  A real ID with the wrong status is rejected as `claim_not_supported`.
+- **Failed validation is a failure, not humility.** If the validator rejects
+  a proposal, the outcome is `failed / validation_rejected`, never
+  `abstained`. Abstention is a correct answer about the evidence; a rejected
+  proposal is a defect in the investigator.
+- **Confidence counts independent signals, not rules.** Two metric rules in
+  one group count once, so adding rules cannot inflate the score. Full
+  agreement gives 5/6, not 1.0, and the formula is stated as a heuristic,
+  not a probability.
+- **Anchor, then corroborate.** The cache's own checks must be unhealthy
+  before anything else counts; callers, logs, metrics and database load
+  corroborate. One unhealthy blip is not enough, and loud callers do not
+  rescue a cache that was never seen down.
+- **When the brief and the approved design disagree, say so.** Four
+  conflicts were found (module location, failed versus abstained,
+  unsupported category, trace duration). Each was resolved in favour of the
+  approved documents and written down, not silently picked.
+- **Test the hidden answer after the fact.** The investigator never receives
+  the GroundTruth; the test reads it only after the record is returned. A
+  forged claim injected through a rule proves the validator is a real gate:
+  the run fails instead of diagnosing.
+
+## A local AI investigator that is not allowed to be believed (S9, 2026-12-18)
+
+- **The model proposes; code decides.** The LangGraph agent picks tools and
+  writes a structured answer. Routing, limits, the tool allowlist and
+  validation are plain Python. In every real run the 3B model reached the
+  right hypothesis, yet every result was `failed / validation_rejected`
+  because its claims did not match the records. That is the system working:
+  a right answer for unverifiable reasons is not a diagnosis.
+- **Hallucination looks like confident structure.** The model cited one real
+  evidence ID seven times with seven different invented fields. A check
+  that only verified "the ID exists" would have accepted it. Validating
+  content, not references, is the whole point.
+- **Prompt injection is handled by architecture, not by asking nicely.**
+  Untrusted text sits in fences whose tag is a hash of the payload, and the
+  payload is single-line JSON, so a log cannot close the fence. Tools are
+  a six-name allowlist, limits are code, and the validator ignores
+  persuasion. Tests use a worst-case model that obeys the injection.
+  Nothing it asks for executes, and its "database failure" is never
+  asserted.
+- **Small-model failure modes are mundane.** They are context overflow
+  (Ollama silently truncates), truncated JSON at the token limit, repeated
+  calls, and a structured answer that contradicts the model's own
+  explanation. Each became a bounded, recorded outcome instead of a crash
+  or a silent wrong answer.
+- **Your renderer is part of the model's eyesight.** Keeping the first N
+  items of a list hid the outage: the first six checks were healthy. Showing
+  head and tail fixed a blind spot that had nothing to do with the model.
+- **Admit tuning on the test set.** Prompts were adjusted while running on
+  the evaluated scenario. The changes were general, but this was recorded
+  rather than presented as an unbiased benchmark.
+- **Local-only is enforced, not intended.** The client refuses non-loopback
+  URLs, ignores proxy variables and never calls pull. The run refuses if
+  LangSmith tracing is switched on, and a test blocks every socket during a
+  full investigation.
+
+## Grounded claims: fixing hallucinated facts without loosening the gate (S9.1, 2026-12-18)
+
+- **Change who writes facts, not how strictly they are checked.** The model
+  now says "record X, its status, I read it as unhealthy". Code copies
+  service, check type, target and timestamps from the record, and the
+  unchanged validator judges the result. The schema has no field a fact
+  could go in, which is stronger than catching wrong facts afterwards.
+- **Keep one thing the model must commit to.** If the model only named an
+  ID, any ID it had seen would become a faithful claim, and its
+  understanding would go untested. Asserting the reading, checked and never
+  copied, keeps it honest. On real runs this caught 30 misreadings of
+  healthy checks as unhealthy.
+- **All or nothing is a safety choice with a visible cost.** In one run
+  the model had six correct claims and six misread ones. Dropping the bad
+  ones would have produced an accepted, correct diagnosis, and it would
+  also reward listing every ID with the reading you want. I kept the
+  stricter rule, documented the cost, and offered partial acceptance only
+  as a reviewed option.
+- **Fixing one failure mode exposes the next.** The 3B model stopped
+  inventing fields and started choosing the wrong records: the head of each
+  list, before the outage. It even made up two IDs by counting on from the
+  last one it saw. Those IDs existed, which is why "the ID exists" is not
+  enough and "the investigator was shown this ID" is checked.
+- **Report a null result as a result.** Acceptance stayed 0/3 in both
+  modes. What improved is faithfulness and diagnosability, not outcomes,
+  and the write-up says so.
+
+## S9.2 — Rules-guided AI investigation
+
+- **Why the LLM's role changed.**
+  - Two milestones showed the 3B model could not reliably select evidence:
+    0/3 accepted, with misreadings and made-up IDs.
+  - Deterministic code already did that well, so the code now prepares
+    candidates and record-derived facts, and the model reviews them.
+  - The model's output still has to pass the same claim constructor and
+    validator. The accepted-diagnosis path has one route: candidate
+    evidence → LLM review → grounded claim construction → validator.
+- **The model never names the root cause.**
+  - It picks a candidate by ID, so it cannot turn an injected "it's the
+    database" into a database diagnosis.
+  - Routing reads only enums and deterministic gates.
+- **Bounded and auditable.**
+  - Bundles are capped, and whatever is left out is counted. Contradictions
+    have their own bound.
+  - Evidence requests are allowlisted, validated, recorded, and capped by
+    the decoding schema itself.
+  - A model lost mid-run leaves a failed record with the partial trace.
+- **A measured null result, with a diagnosis of why.**
+  - Acceptance was still 0/3. But the model's 16 claims per run would have
+    validated every time; it lost only because its verdict ("insufficient")
+    contradicted its own recommendation ("diagnosis").
+  - I treated that inconsistency conservatively and did not tune further
+    on the same scenario. I reported the contract redundancy as the next
+    design question instead of claiming an improvement.
+- **Honesty about what was tested.**
+  - The real-model injection runs never actually showed graph-v2 the
+    injected text, so I don't count them as evidence.
+  - The scripted worst-case tests are the evidence.

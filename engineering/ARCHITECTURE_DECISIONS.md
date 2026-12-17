@@ -288,7 +288,7 @@ Planned investigator: [`docs/architecture/AI_INVESTIGATOR.md`](../docs/architect
   | Single-agent LangGraph architecture direction | **Accepted** (2026-12-02, developer instruction) |
   | MVP workflow defaults (terminal and retry behaviour, AI_INVESTIGATOR.md §3.3) | **Accepted** (2026-12-03, developer review) |
   | Detailed implementation design | **Proposed** |
-  | Implementation | **Not started.** No LangGraph, LangChain or Ollama dependency is installed. |
+  | Implementation | **Implemented, not committed, pending review** (2026-12-18): S9 `graph-v1`, S9.1 `graph-v1.1`, S9.2 `graph-v2` (rules-guided, ADR-016). langgraph is installed; Ollama is used through its local HTTP API. |
 
   Acceptance of the direction does **not** approve every graph detail, numeric
   limit or tool schema in AI_INVESTIGATOR.md. Those remain Proposed until
@@ -873,3 +873,110 @@ ScenarioRegistry provides register_many() to validate an entire batch, detect du
   - **Documentation:** the planner docstring and decision B now state the
     `h > 0` precondition, and cite G2 in ADR-013 (not DOMAIN_MODEL §3.2).
     ADR-004's T7 status gained a dated M8.3 clarification.
+
+## ADR-016: Rules-guided AI investigation (S9.2)
+
+- **Status:** **Proposed** (2026-12-18). Implemented, not committed, pending
+  developer review.
+- **Context:**
+  - In S9 and S9.1 the local model (qwen2.5:3b) explored the evidence
+    with tools and wrote its own diagnosis. It never produced an accepted
+    diagnosis on the redis scenario: 0/3 in each mode.
+  - S9.1 showed why. The model cited the first records of each list, which
+    are healthy pre-outage checks, and called them unhealthy. It also made
+    up IDs by counting on from the last one shown.
+  - Selecting evidence from long raw lists is the part a 3B model does
+    worst. The deterministic rules engine (rules-v1) already does it
+    reliably.
+- **Decision:** change the model's role from *explorer and author* to
+  *reviewer*.
+  1. **Deterministic analysis.** The rules engine runs first, once per cache
+     in the topology. It makes the same tool calls as rules-v1 through a
+     shared `evaluate_cache` function, so rules-v1's record stays
+     byte-identical.
+  2. **Candidates.** Each cache becomes a candidate (`C1`, `C2`, …) with a
+     strict, immutable `CandidateBundle`, containing:
+     - the root cause;
+     - the rules' own decision;
+     - one assessment per signal group and one summary per rule;
+     - record-derived `EvidenceFact`s: each copies one stored record's
+       fields (and a metric change copies two), looked up by the IDs the
+       rules cited.
+
+     A bundle holds no free text from logs or health-check details, and no
+     hidden label. Bounds are explicit:
+     - 6 supporting facts per group and 24 in total, plus 12 contradicting;
+     - whatever is left out is counted in `OmittedFacts` and named in
+       `limitations`;
+     - contradictions have their own bound and are listed first.
+  3. **Review.** The model returns a `ReviewOutput`:
+     - the candidate it reviewed, by ID;
+     - a verdict: agree, disagree or insufficient;
+     - the relevant and contradicting evidence IDs and any missing signal
+       groups;
+     - reasoning, and an assessment of competing candidates;
+     - a recommendation: diagnosis or abstention;
+     - an optional evidence request;
+     - grounded claims (the S9.1 `ClaimProposal`).
+
+     **The model never names a root cause**: it comes from the chosen
+     candidate.
+  4. **Checks before routing** (deterministic):
+     - an unknown candidate, or an ID that is unknown or was never shown,
+       gets one bounded retry and then `failed / invalid_model_output`;
+     - a malformed reply gets the same treatment.
+  5. **Evidence requests.** A request is checked against the S9 allowlist
+     and argument validation, executed and recorded. The IDs it shows become
+     observed. The model then gets the fenced tool result plus the new
+     records as facts.
+     - Requests are bounded by `max_evidence_requests` (default 3). Once
+       the budget is spent, the review schema offers only `conclude`, so the
+       decoder cannot keep requesting.
+     - Repeats are refused (S9's duplicate rule).
+  6. **Conclusion.** A diagnosis needs **both** `verdict = agree` **and**
+     `recommendation = diagnosis`. Any other combination is an abstention,
+     and an inconsistent one is named in the explanation.
+  7. **Deterministic gates before claim construction:**
+     - if more than one candidate's own checks were repeatedly unhealthy
+       (competing), the diagnosis is withheld (`contradictory_evidence`);
+     - if the rules abstained on the chosen candidate, the diagnosis is
+       withheld with the rules' reason, because agreement is not
+       corroboration;
+     - otherwise the claims go through the S9.1 constructor and then the
+       unchanged validator.
+  8. **Edge cases:**
+     - no candidate means abstention with no model call;
+     - a tool failure in the analysis is `failed / tool_error`;
+     - the model becoming unavailable mid-run is a new
+       `failed / model_unavailable` that keeps the partial trace (an
+       unavailable model at start still raises).
+- **Accepted-diagnosis path:** candidate evidence → LLM review → grounded
+  claim construction → existing validator → accepted diagnosis. There is no
+  other path.
+- **Routing:** by Python enums only (`ReviewAction`, the parsed
+  `next_step`, the verdict and recommendation, and the deterministic
+  gates). No natural-language field routes the graph.
+- **Kept:**
+  - one LangGraph graph; `Strategy.EXPLORATORY` keeps `graph-v1` and
+    `graph-v1.1` as ablation baselines in the same graph;
+  - rules-v1 unchanged, verified by a pinned SHA-256 of its record;
+  - the validator unchanged;
+  - S9.1 construction semantics unchanged.
+- **Consequences:**
+  - graph-v2 can never diagnose more than rules-v1 does. The gates make the
+    model a second check (it can veto, and it explains) rather than a
+    second source of diagnoses. That is intended for a 3B model, but it
+    limits what the model can add. A stronger model might justify relaxing
+    the rules-abstention gate, which would need a new decision.
+  - Candidates exist only for `redis_outage` (the rules' scope), and the
+    bundle says so. Other categories cannot be diagnosed by graph-v2.
+  - Injected log text can reach the model only through an evidence request,
+    inside an untrusted-data fence. Bundles carry record fields, never
+    message text.
+  - Additive contract changes, pending review:
+    - `FailureReason.MODEL_UNAVAILABLE`;
+    - `ModelTurnPhase.REVIEW`;
+    - `InvestigatorSettings.max_evidence_requests`;
+    - trace fields `candidate_analysis` and `reviews`, left out of the
+      serialised trace when unused so that other investigators' records
+      keep their bytes.

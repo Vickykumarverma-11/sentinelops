@@ -6,8 +6,9 @@ from sentinelops.domain.service import Service
 from sentinelops.domain.topology import ServiceTopology
 
 
-@pytest.fixture
-def services():
+def approved_services() -> tuple[Service, ...]:
+    """The five approved services (DOMAIN_MODEL.md §3.1)."""
+
     return (
         Service(
             id="order-service",
@@ -37,8 +38,9 @@ def services():
     )
 
 
-@pytest.fixture
-def dependencies():
+def approved_dependencies() -> tuple[Dependency, ...]:
+    """The seven approved edges E1-E7 (DOMAIN_MODEL.md §3.2)."""
+
     return (
         Dependency(
             source_id="order-service",
@@ -83,6 +85,22 @@ def dependencies():
             criticality=Criticality.SOFT,
         ),
     )
+
+
+def approved_topology() -> ServiceTopology:
+    """A fresh approved topology, for fixtures wider than function scope."""
+
+    return ServiceTopology(services=approved_services(), dependencies=approved_dependencies())
+
+
+@pytest.fixture
+def services():
+    return approved_services()
+
+
+@pytest.fixture
+def dependencies():
+    return approved_dependencies()
 
 
 @pytest.fixture

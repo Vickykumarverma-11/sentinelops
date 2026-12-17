@@ -1291,3 +1291,120 @@ failing fraction 0.5, G5-consistent baseline) now raises `HealthPlanningError`
 **Counts:** of the two failing planner tests, one was replaced by the rule and
 spy tests and the other was renamed and now asserts rejection. Planner: 62 − 1
 + 19 new cases = 80; run: 73 + 1 = 74. Suite: 2201 + 18 + 1 = **2220**.
+
+---
+
+## 2026-12-18 — S9.1: evidence-grounded claim construction
+
+Environment: Python 3.13.18 (`.venv`), pytest 9.2.0, ruff 0.17.6, pydantic
+2.14.4, langgraph 1.3.4. Commands run from `backend/` unless noted.
+
+Note: S7, S8 and S9 results were reported in IMPLEMENTATION_LOG and in the
+review messages, but not recorded in this file. The S9 end state was **3339
+passed** (IMPLEMENTATION_LOG, S9 entry).
+
+**Baseline before S9.1:** `pytest -q`: 3339 passed.
+
+**During implementation:**
+
+- After the default became grounded, `test_ai_investigator.py` had 4
+  failures, all expected:
+  - the graph edge set (new `construct_claims` node);
+  - the entry-point signature (`claim_mode`);
+  - the default investigator name;
+  - the state stream run with restated claims in grounded mode.
+
+  The file was pinned to `ClaimMode.RESTATED`, and the three structure
+  assertions were updated.
+- `test_t9_canaries.py[competent]`: 1 failure. A restated answer in grounded
+  mode failed to parse, so the model was called more often than scripted.
+  Fixed by parametrising over both modes.
+- First run of `test_grounded_claims.py`: 6 failures, all in the tests:
+  - strict models built with plain strings;
+  - a helper parameter named `status` swallowed the invented field;
+  - a fixture-dependent metric pair;
+  - a foreign ID that failed the ID pattern;
+  - an injected log outside the first page of results.
+
+  The first exact-match run also exceeded the 20-proposal bound, so batching
+  was added. Then 48 passed.
+- `ruff check`: E501 in prompts and tests, plus 3 auto-fixable import-order
+  issues. Fixed.
+
+**Results:**
+
+| Command | Result |
+|---|---|
+| `pytest -q tests/test_grounded_claims.py` | 48 passed |
+| `pytest -q tests/test_ai_investigator.py tests/test_t9_canaries.py` | 80 passed (71 + 9) |
+| `pytest -q tests/test_investigation.py tests/test_diagnostics.py` | 253 passed |
+| `pytest -q tests/test_import_boundaries.py tests/test_schema_label_leakage.py tests/test_evidence_mutation_safety.py` | 440 passed |
+| `pytest -q` | **3431 passed** in 18.92 s |
+| `ruff check .` (repo root) | All checks passed! |
+| `ruff format --check .` (repo root) | 143 files already formatted |
+| `git diff --check` | no output, exit 0 |
+
+**Real-model runs:**
+- Command: `scripts/compare_investigators.py --repeats 3`, Ollama 0.40.0,
+  `qwen2.5:3b`.
+- Exit 0, 8 model investigations, about 7 minutes.
+- graph-v1 0/3 accepted; graph-v1.1 0/3 accepted; rules-v1 1/1.
+- Report: `evaluation/reports/s9_1_grounded_comparison.json`.
+- One more inspection run (scratch script, same defaults) kept the full
+  trace.
+
+## 2026-12-18 — S9.2: Rules-guided AI investigation
+
+**New tests:**
+- `tests/test_guided_investigator.py`: 69 tests over the 22 required
+  areas, among them:
+  - candidates, bundles, provenance (every fact equals its record);
+  - hidden labels, contradictions and truncation;
+  - agree, disagree, abstain and inconsistent conclusions;
+  - evidence requests, invalid requests and arguments, repeats and the
+    budget;
+  - unknown candidates, unknown or unobserved IDs;
+  - grounded construction and validator rejection;
+  - 6 injection variants with an obedient model;
+  - Ollama unavailable at start and mid-run (partial trace), other model
+    errors, and a tool failure;
+  - no candidate and competing candidates; limits;
+  - determinism, the pinned rules-v1 SHA-256, and bundle memory.
+- T9: 13 tests, up from 9. They add guided, guided-with-request and
+  guided-refused paths, guided state after every node, and a guided
+  fresh-interpreter run.
+- T1 lists `diagnostics.candidates` and `investigation.review`. T2 covers
+  `EvidenceFact`, `RuleSummary`, `GroupAssessment`, `OmittedFacts`,
+  `CandidateReview` (strict), `CandidateBundle` and `CandidateAnalysis`
+  (claim models), and `ReviewOutput` (strict, AI).
+
+**Existing tests updated for the new default:**
+- S9 and S9.1 runs are pinned to `Strategy.EXPLORATORY`.
+- The graph-structure, signature and default-name tests changed.
+- The FailureReason set now includes `model_unavailable`.
+
+**Errors found while testing, and fixed:**
+- New trace fields changed rules-v1's serialised record. They are now left
+  out when unused, and the SHA-256 `dffc5730…` is restored and pinned.
+- A model agreeing with a candidate the rules abstained on produced an
+  accepted 1-of-5-groups diagnosis. The rules-abstention gate was added.
+- An `EvidenceFact` shape check let a health fact carry a metric value.
+  Tightened.
+
+**Results:**
+
+| Command | Result |
+|---|---|
+| `pytest -q tests/test_guided_investigator.py tests/test_t9_canaries.py` | 82 passed |
+| `pytest -q` | **3546 passed** in 24.64 s |
+| `ruff check .` (backend) | All checks passed! |
+| `ruff format --check .` (backend) | 134 files already formatted |
+| `git diff --check` | no output, exit 0 |
+| rules-v1 record SHA-256 | `dffc5730ccfb55d53021b315b6a8a05ebf458b248fa6f38c7d2eac00d4ff22ff` (unchanged) |
+
+**Real-model runs:**
+- Command: `scripts/compare_investigators.py --repeats 3`, Ollama 0.40.0,
+  `qwen2.5:3b`. Exit 0.
+- 27 model investigations: 9 plain and 18 injected.
+- Report: `evaluation/reports/s9_2_guided_comparison.json`.
+- Three earlier inspection runs used a scratch script.

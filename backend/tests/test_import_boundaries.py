@@ -50,7 +50,10 @@ ALLOWED_PROJECT_IMPORTS: Mapping[str, frozenset[str]] = MappingProxyType(
         "domain": frozenset({"domain"}),
         "evidence": frozenset({"domain", "evidence"}),
         "diagnostics": frozenset({"domain", "evidence", "diagnostics"}),
-        "investigation": frozenset({"domain", "evidence", "investigation"}),
+        # S9: the graph calls the diagnostic tools and the evidence validator
+        # (AI_INVESTIGATOR.md §2 diagram: agent -> tool executor -> tools,
+        # diagnosis -> validator). §2.2 forbids only simulation and evaluation.
+        "investigation": frozenset({"domain", "evidence", "diagnostics", "investigation"}),
         "remediation": frozenset({"domain", "evidence", "remediation"}),
         "simulation": frozenset({"domain", "evidence", "simulation"}),
         "evaluation": PROJECT_LAYERS,
@@ -85,8 +88,14 @@ RULE_DESCRIPTIONS: Mapping[str, str] = MappingProxyType(
     {
         "domain": "domain may import only the standard library, pydantic and domain itself",
         "evidence": "evidence may import only domain (and itself)",
-        "diagnostics": "diagnostics may import only domain and evidence (and itself)",
-        "investigation": "investigation may import only domain and evidence (and itself)",
+        "diagnostics": (
+            "diagnostics may import only domain and evidence (and itself), and outside "
+            "the project only the standard library and pydantic"
+        ),
+        "investigation": (
+            "investigation may import only domain, evidence and diagnostics (and itself), and "
+            "outside the project only the standard library, pydantic and langgraph"
+        ),
         "remediation": "remediation may import only domain and evidence (and itself)",
         "simulation": "simulation may import only domain and evidence (and itself)",
         "evaluation": "evaluation may import all project packages",
@@ -101,6 +110,19 @@ RULE_DESCRIPTIONS: Mapping[str, str] = MappingProxyType(
 
 # Non-project imports allowed in domain (ADR-002: stdlib and pydantic only).
 DOMAIN_EXTERNAL_ALLOWED = frozenset(sys.stdlib_module_names) | {"pydantic"}
+
+# Layers whose third-party imports are allow-listed. S7: the diagnostic tools
+# must stay usable without LangGraph, FastAPI or a model provider, so they get
+# the same stdlib-and-pydantic list as domain. Other layers are unrestricted.
+EXTERNAL_ALLOWED: Mapping[str, frozenset[str]] = MappingProxyType(
+    {
+        "domain": DOMAIN_EXTERNAL_ALLOWED,
+        "diagnostics": DOMAIN_EXTERNAL_ALLOWED,
+        # S9: LangGraph only. No LangChain integration, no model SDK, no HTTP
+        # client: the local Ollama call uses urllib (stdlib).
+        "investigation": DOMAIN_EXTERNAL_ALLOWED | {"langgraph"},
+    }
+)
 
 
 @dataclass(frozen=True)
@@ -218,12 +240,14 @@ def _is_forbidden(candidate: str, ref: ImportRef, importer_layer: str) -> bool:
     target_layer = layer_of(candidate)
 
     if target_layer is None:
-        # Not a project module. Only domain restricts external imports; checked
-        # on the statement's module, since ``name`` may be a plain attribute.
+        # Not a project module. Only the layers in EXTERNAL_ALLOWED restrict
+        # external imports; checked on the statement's module, since ``name``
+        # may be a plain attribute.
+        allowed = EXTERNAL_ALLOWED.get(importer_layer)
         return (
-            importer_layer == "domain"
+            allowed is not None
             and candidate == ref.module
-            and candidate.split(".")[0] not in DOMAIN_EXTERNAL_ALLOWED
+            and candidate.split(".")[0] not in allowed
         )
 
     if target_layer == ROOT_LAYER:
@@ -311,6 +335,21 @@ def test_scan_covers_every_production_module():
         "sentinelops.domain.incident",
         "sentinelops.evidence.validation",
         "sentinelops.simulation.metrics.generator",
+        "sentinelops.diagnostics.logs",
+        "sentinelops.diagnostics.error_patterns",
+        "sentinelops.diagnostics.validator",
+        "sentinelops.diagnostics.rules",
+        "sentinelops.diagnostics.investigator",
+        "sentinelops.diagnostics.claim_construction",
+        "sentinelops.diagnostics.candidates",
+        "sentinelops.domain.claims",
+        "sentinelops.domain.investigation",
+        "sentinelops.investigation.graph",
+        "sentinelops.investigation.ollama",
+        "sentinelops.investigation.tools",
+        "sentinelops.investigation.prompts",
+        "sentinelops.investigation.investigator",
+        "sentinelops.investigation.review",
     ):
         assert expected in scanned
 
@@ -627,7 +666,85 @@ def test_domain_rejects_other_third_party(make_package, source, imported):
     assert f" imports {imported} via " in violations[0]
 
 
-@pytest.mark.parametrize("layer", ["evidence", "simulation", "diagnostics", "evaluation", "api"])
+@pytest.mark.parametrize("layer", ["domain", "diagnostics", "investigation"])
+@pytest.mark.parametrize(
+    "source,imported",
+    [
+        ("from langchain_core.tools import tool", "langchain_core.tools"),
+        ("import langchain_ollama", "langchain_ollama"),
+        ("import langsmith", "langsmith"),
+        ("import requests", "requests"),
+        ("import openai", "openai"),
+        ("import anthropic", "anthropic"),
+        ("import fastapi", "fastapi"),
+        ("from starlette.requests import Request", "starlette.requests"),
+        ("import httpx", "httpx"),
+        ("import ollama", "ollama"),
+        ("import numpy as np", "numpy"),
+    ],
+)
+def test_restricted_layers_reject_frameworks_and_clients(make_package, layer, source, imported):
+    violations = _violations(make_package, f"{layer}/a.py", source)
+
+    assert len(violations) == 1
+    assert f" imports {imported} via " in violations[0]
+
+
+@pytest.mark.parametrize(
+    "source",
+    ["import json", "from collections import Counter", "import math", "from pydantic import Field"],
+)
+def test_diagnostics_allows_stdlib_and_pydantic(make_package, source):
+    assert _violations(make_package, "diagnostics/a.py", source) == []
+
+
+@pytest.mark.parametrize("layer", ["domain", "diagnostics"])
+@pytest.mark.parametrize(
+    "source,imported",
+    [
+        ("import langgraph", "langgraph"),
+        ("from langgraph.graph import StateGraph", "langgraph.graph"),
+    ],
+)
+def test_only_investigation_may_import_langgraph(make_package, layer, source, imported):
+    violations = _violations(make_package, f"{layer}/a.py", source)
+
+    assert len(violations) == 1
+    assert f" imports {imported} via " in violations[0]
+
+
+@pytest.mark.parametrize(
+    "source",
+    ["import langgraph", "from langgraph.graph import StateGraph", "import urllib.request"],
+)
+def test_investigation_allows_langgraph_and_stdlib(make_package, source):
+    assert _violations(make_package, "investigation/a.py", source) == []
+
+
+def test_investigation_may_use_diagnostics(make_package):
+    ok = "from sentinelops.diagnostics.validator import validate_diagnosis\nimport urllib.request"
+    assert _violations(make_package, "investigation/a.py", ok) == []
+
+
+@pytest.mark.parametrize(
+    "source",
+    [
+        "from sentinelops.simulation.ground_truth import GroundTruth",
+        "import sentinelops.simulation.run",
+        "from sentinelops.evaluation import x",
+        "import sentinelops.api",
+    ],
+)
+def test_investigation_may_not_import_hidden_layers(make_package, source):
+    assert len(_violations(make_package, "investigation/a.py", source)) == 1
+
+
+def test_restricted_layers_are_exactly_domain_diagnostics_investigation():
+    assert set(EXTERNAL_ALLOWED) == {"domain", "diagnostics", "investigation"}
+    assert set(EXTERNAL_ALLOWED) <= set(ALLOWED_PROJECT_IMPORTS)
+
+
+@pytest.mark.parametrize("layer", ["evidence", "simulation", "evaluation", "api"])
 def test_third_party_imports_are_not_restricted_outside_domain(make_package, layer):
     assert _violations(make_package, f"{layer}/a.py", "import numpy\nfrom fastapi import X") == []
 

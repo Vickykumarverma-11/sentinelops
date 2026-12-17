@@ -11,8 +11,15 @@ Scope (D25):
   return (``Incident``, ``ServiceTopology``, ``Service``, ``Dependency``), and
   the M8.2 observable bundle ``ObservableEvidence`` that a simulation run
   exposes to investigator-facing code.
-- Diagnostic tool output models do not exist yet; they join ``COVERED_MODELS``
-  when the diagnostic tools are implemented.
+- S8: the rules investigator's request and the ``ValidationReport``; and,
+  with an allowance for the investigator's own claim (the ``root_cause`` field
+  and the ``RootCauseCategory`` values), ``ProposedDiagnosis``,
+  ``InvestigationResult``, ``InvestigationTrace`` and ``InvestigationRecord``
+  (``CLAIM_MODELS``).
+- S7: the request and report model of each of the six diagnostic tools. Nested
+  models (``CheckSummary``, ``LogRecord``, ``MetricSeries``…) are covered
+  through the ``$defs`` of the model that contains them;
+  ``test_every_tool_model_is_covered`` keeps the list complete.
 - Investigator output (``InvestigationResult``, whose ``root_cause`` field is
   legitimate) is not tool output and is out of scope.
 
@@ -32,10 +39,47 @@ import pytest
 from pydantic import BaseModel, ConfigDict
 
 import sentinelops.domain
+from sentinelops.diagnostics import (
+    DependencyInspection,
+    DependencyInspectionRequest,
+    ErrorPatternReport,
+    ErrorPatternRequest,
+    IncidentDetails,
+    IncidentDetailsRequest,
+    LogQueryRequest,
+    LogQueryResult,
+    RulesInvestigationRequest,
+    ServiceHealthReport,
+    ServiceHealthRequest,
+    ServiceMetricsReport,
+    ServiceMetricsRequest,
+)
+from sentinelops.domain.claims import (
+    HealthStatusProposal,
+    LogLevelProposal,
+    MetricChangeProposal,
+    MetricValueProposal,
+    ProposedDiagnosis,
+)
 from sentinelops.domain.dependency import Dependency
 from sentinelops.domain.evidence import Evidence
 from sentinelops.domain.health_check import HealthCheckResult
 from sentinelops.domain.incident import Incident
+from sentinelops.domain.investigation import (
+    CandidateAnalysis,
+    CandidateBundle,
+    CandidateReview,
+    ClaimConstructionReport,
+    ConstructionRejection,
+    EvidenceFact,
+    GroupAssessment,
+    InvestigationRecord,
+    InvestigationResult,
+    InvestigationTrace,
+    OmittedFacts,
+    RuleSummary,
+    ValidationReport,
+)
 from sentinelops.domain.log_event import LogEvent
 from sentinelops.domain.metric_snapshot import MetricSnapshot
 from sentinelops.domain.service import Service
@@ -86,6 +130,20 @@ COVERED_EVIDENCE_MODELS: tuple[type[BaseModel], ...] = (
     HealthCheckResult,
     MetricSnapshot,
 )
+COVERED_TOOL_MODELS: tuple[type[BaseModel], ...] = (
+    IncidentDetailsRequest,
+    IncidentDetails,
+    ServiceHealthRequest,
+    ServiceHealthReport,
+    LogQueryRequest,
+    LogQueryResult,
+    ServiceMetricsRequest,
+    ServiceMetricsReport,
+    DependencyInspectionRequest,
+    DependencyInspection,
+    ErrorPatternRequest,
+    ErrorPatternReport,
+)
 COVERED_MODELS: tuple[type[BaseModel], ...] = (
     *COVERED_EVIDENCE_MODELS,
     Incident,
@@ -93,6 +151,36 @@ COVERED_MODELS: tuple[type[BaseModel], ...] = (
     Service,
     Dependency,
     ObservableEvidence,
+    *COVERED_TOOL_MODELS,
+    # S8: label-free investigation models.
+    RulesInvestigationRequest,
+    ValidationReport,
+    # S9.1: what a model may propose about a record, and a refusal of it.
+    HealthStatusProposal,
+    LogLevelProposal,
+    MetricValueProposal,
+    MetricChangeProposal,
+    ConstructionRejection,
+    # S9.2: record-derived facts, rule summaries and the parsed review.
+    EvidenceFact,
+    RuleSummary,
+    GroupAssessment,
+    OmittedFacts,
+    CandidateReview,
+)
+
+# S8: models that carry the investigator's own root-cause claim. ``root_cause``
+# (DOMAIN_MODEL.md §5.8, §5.9) and the ``RootCauseCategory`` values are the
+# claim itself, so they are allowed here and nowhere else; every other label
+# name and value stays forbidden.
+CLAIM_MODELS: tuple[type[BaseModel], ...] = (
+    ProposedDiagnosis,
+    ClaimConstructionReport,  # S9.1: keeps the proposed root cause of a refused construction
+    CandidateBundle,  # S9.2: a candidate is a root-cause hypothesis (category + component)
+    CandidateAnalysis,
+    InvestigationResult,
+    InvestigationTrace,
+    InvestigationRecord,
 )
 
 SCHEMA_MODES = ("validation", "serialization")
@@ -244,6 +332,61 @@ def test_every_domain_evidence_subclass_is_covered():
     assert domain_evidence == set(COVERED_EVIDENCE_MODELS)
 
 
+def test_every_tool_model_is_covered():
+    # The six tools' request and return types (T2, S7).
+    from typing import get_type_hints
+
+    import sentinelops.diagnostics as diagnostics
+
+    names = (
+        "get_incident_details",
+        "get_service_health",
+        "query_service_logs",
+        "get_service_metrics",
+        "inspect_dependencies",
+        "analyse_error_patterns",
+    )
+    hinted = set()
+    for name in names:
+        hints = get_type_hints(getattr(diagnostics, name))
+        hinted |= {hints["request"], hints["return"]}
+
+    assert hinted == set(COVERED_TOOL_MODELS)
+
+
+def test_every_public_diagnostics_model_is_covered():
+    # S8: every parameter and return model of every public diagnostics function
+    # is covered, strictly or (for the investigator's own claim) with the
+    # root-cause allowance.
+    import inspect
+    from typing import get_type_hints
+
+    import sentinelops.diagnostics as diagnostics
+    from sentinelops.evidence.store import SealedEvidenceStore
+
+    functions = [getattr(diagnostics, n) for n in diagnostics.__all__]
+    functions = [f for f in functions if inspect.isfunction(f)]
+    models = set()
+    for function in functions:
+        for hint in get_type_hints(function).values():
+            if isinstance(hint, type) and issubclass(hint, BaseModel):
+                models.add(hint)
+    models -= {ServiceTopology}  # covered above; the store is not a model
+    assert SealedEvidenceStore not in models
+
+    assert len(functions) == 8
+    assert models <= set(COVERED_MODELS) | set(CLAIM_MODELS)
+
+
+def test_nested_tool_models_are_walked():
+    names, values = schema_labels(ServiceHealthReport.model_json_schema())
+    assert {"latest_state", "status_counts", "response_time_ms"} <= names
+    assert {"no_observation", "liveness", "dependency"} <= values
+
+    names, _values = schema_labels(ErrorPatternReport.model_json_schema())
+    assert {"repeated_attribute_values", "integer_attribute_totals", "shared_traces"} <= names
+
+
 def test_covered_models_are_unique():
     assert len(set(COVERED_MODELS)) == len(COVERED_MODELS)
 
@@ -386,3 +529,102 @@ def test_legitimate_names_are_seen_by_the_walker():
 
     assert {"database", "error_type", "cache_hit_ratio", "controller"} <= names
     assert {"database", "degraded", "role_model", "redis", "outage"} <= values
+
+
+# --- T2.8 (S8): investigation models, with the root-cause claim allowance -------------
+
+CLAIM_ALLOWED_NAMES = frozenset({"root_cause"})
+CLAIM_ALLOWED_VALUES = FAULT_CATEGORY_VALUES
+
+
+@pytest.mark.parametrize("model", CLAIM_MODELS, ids=lambda m: m.__name__)
+def test_claim_models_leak_nothing_beyond_the_claim(model):
+    found = leaks(model)
+
+    assert found["names"] <= CLAIM_ALLOWED_NAMES
+    assert found["values"] <= CLAIM_ALLOWED_VALUES
+    assert found["extra"] == set()
+
+
+@pytest.mark.parametrize("model", CLAIM_MODELS, ids=lambda m: m.__name__)
+@pytest.mark.parametrize("mode", SCHEMA_MODES)
+def test_claim_models_carry_no_role_or_expected_outcome(model, mode):
+    names, values = schema_labels(model.model_json_schema(mode=mode))
+
+    assert values.isdisjoint(COMPONENT_ROLE_VALUES | EVIDENCE_ROLE_VALUES)
+    assert values.isdisjoint(EXPECTED_OUTCOME_VALUES)
+    assert names.isdisjoint(FORBIDDEN_PROPERTY_NAMES - CLAIM_ALLOWED_NAMES)
+
+
+def test_the_claim_allowance_is_used_and_needed():
+    # Non-vacuous: the allowance covers exactly the claim, and the strict
+    # check would reject these models.
+    names, values = schema_labels(InvestigationResult.model_json_schema())
+
+    assert "root_cause" in names
+    assert FAULT_CATEGORY_VALUES <= values
+    assert leaks(InvestigationResult)["names"] == {"root_cause"}
+    assert "diagnosed" in values and "diagnose" not in values  # exact matching
+
+
+def test_claim_models_are_not_in_the_strict_list():
+    assert set(CLAIM_MODELS).isdisjoint(COVERED_MODELS)
+
+
+# --- T2.9 (S9): AI investigator models ---------------------------------------------------
+
+from sentinelops.investigation import ModelInvestigationRequest  # noqa: E402
+from sentinelops.investigation.schemas import (  # noqa: E402
+    AgentAction,
+    DiagnosisOutput,
+    GroundedDiagnosisOutput,
+    ReviewOutput,
+)
+from sentinelops.investigation.state import InvestigationState  # noqa: E402
+
+# S9.2: the review names a candidate by ID, never a category or component.
+AI_STRICT_MODELS: tuple[type[BaseModel], ...] = (
+    ModelInvestigationRequest,
+    AgentAction,
+    ReviewOutput,
+)
+# The model's final answer and the graph state carry the root-cause claim.
+AI_CLAIM_MODELS: tuple[type[BaseModel], ...] = (
+    DiagnosisOutput,
+    GroundedDiagnosisOutput,
+    InvestigationState,
+)
+
+
+@pytest.mark.parametrize("model", AI_STRICT_MODELS, ids=lambda m: m.__name__)
+def test_ai_request_and_action_models_leak_nothing(model):
+    found = leaks(model)
+
+    assert found == {"names": set(), "values": set(), "extra": set()}
+
+
+@pytest.mark.parametrize("model", AI_CLAIM_MODELS, ids=lambda m: m.__name__)
+def test_ai_answer_and_state_leak_nothing_beyond_the_claim(model):
+    found = leaks(model)
+
+    assert found["names"] <= CLAIM_ALLOWED_NAMES
+    assert found["values"] <= CLAIM_ALLOWED_VALUES
+    assert found["extra"] == set()
+
+
+@pytest.mark.parametrize("model", AI_CLAIM_MODELS, ids=lambda m: m.__name__)
+@pytest.mark.parametrize("mode", SCHEMA_MODES)
+def test_ai_answer_and_state_carry_no_roles_or_expected_outcome(model, mode):
+    names, values = schema_labels(model.model_json_schema(mode=mode))
+
+    assert values.isdisjoint(COMPONENT_ROLE_VALUES | EVIDENCE_ROLE_VALUES)
+    assert values.isdisjoint(EXPECTED_OUTCOME_VALUES)
+    assert names.isdisjoint(FORBIDDEN_PROPERTY_NAMES - CLAIM_ALLOWED_NAMES)
+    # "seed" is a forbidden name: the model's sampling seed is named apart.
+    assert "seed" not in names
+
+
+def test_ai_state_schema_is_walked_into_the_trace_settings():
+    names, _ = schema_labels(InvestigationState.model_json_schema())
+
+    assert {"model_turns", "sampling_seed", "evidence_ids_seen", "hypotheses"} <= names

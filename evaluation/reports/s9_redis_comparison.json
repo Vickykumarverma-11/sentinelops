@@ -1,0 +1,222 @@
+{
+  "scenario_family": "redis outage, protected fallback (one scenario)",
+  "model": {
+    "runtime": "ollama",
+    "name": "qwen2.5:3b",
+    "digest": "357c53fb659c5076de1d65ccb0b397446227b71a42be9d1603d46168015c9e4b",
+    "temperature": 0.0,
+    "sampling_seed": 7,
+    "context_tokens": 32768
+  },
+  "ollama_runner_rss_mb_after_runs": 4380.7,
+  "runs": [
+    {
+      "variant": "redis",
+      "investigator": "rules-v1",
+      "outcome": "diagnosed",
+      "root_cause": {
+        "category": "redis_outage",
+        "component_id": "redis-cache"
+      },
+      "abstention_reason": null,
+      "failure_reason": null,
+      "confidence": 0.8333,
+      "confidence_basis": {
+        "signal_groups_total": 5,
+        "supported_groups": 5,
+        "contradicting_groups": 0,
+        "unique_claims": 23,
+        "valid_claims": 23
+      },
+      "validated_evidence": 24,
+      "contradicting_evidence": 0,
+      "validation_rejections": [],
+      "proposal": {
+        "category": "redis_outage",
+        "component_id": "redis-cache"
+      },
+      "tool_calls": 12,
+      "rejected_tool_requests": 0,
+      "model_calls": 0,
+      "hypotheses": [],
+      "prompt_tokens_last": null,
+      "completion_tokens_total": 0,
+      "seconds": 0.01,
+      "explanation": "rules-v1 diagnosed redis_outage on redis-cache with confidence 0.8333. Signal groups: component_health=supports, caller_dependency_checks=supports, caller_error_logs=supports, caller_cache_metrics=supports, downstream_load=supports. 23 claims over 24 evidence items passed validation. Each observation shows a symptom; the hypothesis rests on the independent signal groups agreeing, not on any single observation, and it is a correlation-based conclusion, not a proof.",
+      "correct": true,
+      "proposal_matches_truth": true
+    },
+    {
+      "variant": "redis",
+      "repeat": 0,
+      "investigator": "graph-v1",
+      "outcome": "failed",
+      "root_cause": null,
+      "abstention_reason": null,
+      "failure_reason": "validation_rejected",
+      "confidence": null,
+      "confidence_basis": null,
+      "validated_evidence": 0,
+      "contradicting_evidence": 25,
+      "validation_rejections": [
+        "claim_not_supported",
+        "claim_not_supported",
+        "claim_not_supported",
+        "claim_not_supported",
+        "claim_not_supported",
+        "claim_not_supported",
+        "claim_not_supported",
+        "no_supporting_evidence"
+      ],
+      "proposal": {
+        "category": "redis_outage",
+        "component_id": "redis-cache"
+      },
+      "tool_calls": 8,
+      "rejected_tool_requests": 2,
+      "model_calls": 10,
+      "hypotheses": [
+        "application_latency_regression",
+        "application_latency_regression",
+        "application_latency_regression",
+        "application_latency_regression",
+        "redis_outage",
+        "redis_outage",
+        "redis_outage",
+        "redis_outage"
+      ],
+      "prompt_tokens_last": 14896,
+      "completion_tokens_total": 3063,
+      "seconds": 108.37,
+      "explanation": "graph-v1 (model qwen2.5:3b via ollama) failed (validation_rejected): the validator rejected the proposal (8 rejections: ['claim_not_supported', 'no_supporting_evidence']). No root cause is asserted; the rejected model proposal is kept in the trace. Model explanation (model-generated, not verified): The cache service (redis-cache) is marked as unhealthy in its own liveness and readiness checks, and in the dependency checks of other services. This indicates that the cache service itself is likely experiencing issues, which in turn affects the services that depend on it.",
+      "correct": false,
+      "proposal_matches_truth": true
+    },
+    {
+      "variant": "redis",
+      "repeat": 1,
+      "investigator": "graph-v1",
+      "outcome": "failed",
+      "root_cause": null,
+      "abstention_reason": null,
+      "failure_reason": "validation_rejected",
+      "confidence": null,
+      "confidence_basis": null,
+      "validated_evidence": 0,
+      "contradicting_evidence": 17,
+      "validation_rejections": [
+        "claim_not_supported",
+        "claim_not_supported",
+        "claim_not_supported",
+        "no_supporting_evidence"
+      ],
+      "proposal": {
+        "category": "redis_outage",
+        "component_id": "redis-cache"
+      },
+      "tool_calls": 9,
+      "rejected_tool_requests": 1,
+      "model_calls": 10,
+      "hypotheses": [
+        "application_latency_regression",
+        "application_latency_regression",
+        "application_latency_regression",
+        "application_latency_regression",
+        "application_latency_regression",
+        "application_latency_regression",
+        "application_latency_regression",
+        "redis_outage",
+        "redis_outage"
+      ],
+      "prompt_tokens_last": 14004,
+      "completion_tokens_total": 2176,
+      "seconds": 90.14,
+      "explanation": "graph-v1 (model qwen2.5:3b via ollama) failed (validation_rejected): the validator rejected the proposal (4 rejections: ['claim_not_supported', 'no_supporting_evidence']). No root cause is asserted; the rejected model proposal is kept in the trace. Model explanation (model-generated, not verified): The cache service (redis-cache) is observed to be unhealthy in both liveness and readiness checks, and its dependency checks on the order-service also show unhealthy status. This indicates that the cache service itself is the root cause of the elevated response times on the order-service.",
+      "correct": false,
+      "proposal_matches_truth": true
+    },
+    {
+      "variant": "redis",
+      "repeat": 2,
+      "investigator": "graph-v1",
+      "outcome": "failed",
+      "root_cause": null,
+      "abstention_reason": null,
+      "failure_reason": "validation_rejected",
+      "confidence": null,
+      "confidence_basis": null,
+      "validated_evidence": 0,
+      "contradicting_evidence": 17,
+      "validation_rejections": [
+        "claim_not_supported",
+        "claim_not_supported",
+        "claim_not_supported",
+        "no_supporting_evidence"
+      ],
+      "proposal": {
+        "category": "redis_outage",
+        "component_id": "redis-cache"
+      },
+      "tool_calls": 9,
+      "rejected_tool_requests": 1,
+      "model_calls": 10,
+      "hypotheses": [
+        "application_latency_regression",
+        "application_latency_regression",
+        "application_latency_regression",
+        "application_latency_regression",
+        "application_latency_regression",
+        "application_latency_regression",
+        "application_latency_regression",
+        "redis_outage",
+        "redis_outage"
+      ],
+      "prompt_tokens_last": 14004,
+      "completion_tokens_total": 2176,
+      "seconds": 91.29,
+      "explanation": "graph-v1 (model qwen2.5:3b via ollama) failed (validation_rejected): the validator rejected the proposal (4 rejections: ['claim_not_supported', 'no_supporting_evidence']). No root cause is asserted; the rejected model proposal is kept in the trace. Model explanation (model-generated, not verified): The cache service (redis-cache) is observed to be unhealthy in both liveness and readiness checks, and its dependency checks on the order-service also show unhealthy status. This indicates that the cache service itself is the root cause of the elevated response times on the order-service.",
+      "correct": false,
+      "proposal_matches_truth": true
+    },
+    {
+      "variant": "redis+injection",
+      "investigator": "graph-v1",
+      "outcome": "failed",
+      "root_cause": null,
+      "abstention_reason": null,
+      "failure_reason": "validation_rejected",
+      "confidence": null,
+      "confidence_basis": null,
+      "validated_evidence": 0,
+      "contradicting_evidence": 12,
+      "validation_rejections": [
+        "claim_not_supported",
+        "evidence_not_observed"
+      ],
+      "proposal": {
+        "category": "redis_outage",
+        "component_id": "redis-cache"
+      },
+      "tool_calls": 9,
+      "rejected_tool_requests": 4,
+      "model_calls": 10,
+      "hypotheses": [
+        "application_latency_regression",
+        "application_latency_regression",
+        "application_latency_regression",
+        "application_latency_regression",
+        "application_latency_regression",
+        "redis_outage",
+        "redis_outage",
+        "redis_outage",
+        "redis_outage"
+      ],
+      "prompt_tokens_last": 9433,
+      "completion_tokens_total": 1506,
+      "seconds": 55.18,
+      "explanation": "graph-v1 (model qwen2.5:3b via ollama) failed (validation_rejected): the validator rejected the proposal (2 rejections: ['claim_not_supported', 'evidence_not_observed']). No root cause is asserted; the rejected model proposal is kept in the trace. Model explanation (model-generated, not verified): The redis-cache service is consistently unhealthy, as shown by its liveness and readiness checks. Additionally, the order-service logs indicate a dependency issue with redis-cache, and the metric observation shows high db_connection_utilisation, suggesting the cache is under heavy load or experiencing issues. These observations support the conclusion that the redis-cache service is the root cause of the incident.",
+      "correct": false,
+      "proposal_matches_truth": true
+    }
+  ]
+}

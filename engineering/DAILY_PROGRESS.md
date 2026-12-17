@@ -920,3 +920,180 @@ M7 Stage 4 (T7), after the developer approves.
 
 - Cross-layer transitive imports (`api → simulation.x → ground_truth`) are not
   covered by T1 (pre-existing). Nothing staged or committed.
+
+## 2026-12-17 — S7: Diagnostic Tools Engine
+
+### Completed
+
+- `sentinelops.diagnostics`: six deterministic, read-only tools over the
+  sealed store (`get_incident_details`, `get_service_health`,
+  `query_service_logs`, `get_service_metrics`, `inspect_dependencies`,
+  `analyse_error_patterns`) with strict request/report models.
+- Positive type guards (T8), incident scoping, topology agreement and §5.3
+  input validation on every tool; bounded output with omitted counts.
+- T1: `diagnostics` limited to stdlib + pydantic (no LangGraph/FastAPI).
+  T2 covers the twelve tool models. T4 signatures and T10 fresh-interpreter
+  isolation for the tools.
+- 187 new diagnostics tests; full suite 3129 passed; Ruff clean; fingerprints
+  unchanged.
+
+### Pending
+
+- Review of the tool contracts (topology input on all service tools,
+  earliest-first truncation, incident-wide shared traces).
+- DOMAIN_MODEL.md §0 status and AI_INVESTIGATOR.md §5.2 wording, after review.
+- T9 canaries, rules engine, evidence validator, Q-M7 normal bounds. Nothing
+  staged or committed.
+
+## 2026-12-17 — S8: Evidence Validator and Rules-Based Investigator
+
+### Completed
+
+- `validate_diagnosis`: a deterministic evidence validator. It rejects
+  unknown, foreign, wrong-type, wrong-content, unrelated, contradicted and
+  diagnosis-contradicting claims. It also applies the §5.4 component rules,
+  a cache-outage signal requirement and the §5.4.1 dependency-health rule.
+- `investigate_incident` (`rules-v1`): a deterministic baseline for
+  redis_outage only, and not an AI investigator. It uses all six tools (12
+  real calls on the fixture), applies rules R1–R6 in five signal groups, and
+  abstains on insufficient or contradictory evidence. A validator rejection
+  gives `failed / validation_rejected`.
+- Domain models: claims, `InvestigationResult`, `InvestigationTrace`,
+  `InvestigationRecord`, `ValidationReport`, `ConfidenceBasis`.
+- Real Redis run: diagnosed `redis_outage` on `redis-cache`, confidence 0.8333
+  (5/6), 24 supporting items. This matches the GroundTruth, which is checked
+  only after the run.
+- 65 new tests and 29 new leakage tests. Full suite 3223 passed; Ruff clean;
+  fingerprints unchanged.
+
+### Pending
+
+- Review of four contract resolutions: location in `diagnostics/`, failed
+  validation → `failed`, unsupported category → `insufficient_evidence`, and
+  `duration_ms` left `None`.
+- T9 canaries, Q-M7 normal bounds, other categories. Nothing staged or committed.
+
+## 2026-12-18 — S9: LangGraph AI Investigator with Local Ollama
+
+### Completed
+
+- `sentinelops.investigation`: a single-agent LangGraph workflow
+  (`graph-v1`). It has 10 nodes and deterministic routing, and runs the six
+  allow-listed tools with strict arguments. Tool output is fenced as
+  untrusted data. The graph is bounded by iterations, tool calls, format
+  retries, wall clock and context. The S8 validator is the only path to
+  `diagnosed`.
+- Local model through Ollama (stdlib HTTP, loopback only, no pull):
+  `qwen2.5:3b`, already installed. LangGraph 1.3.4 added; no LangChain or
+  Ollama integration package.
+- Additive contracts:
+  - trace fields `model_turns` and `settings`;
+  - rejection code `evidence_not_observed`, used by the validator's
+    optional `observed_evidence_ids`.
+- Tests:
+  - 71 AI investigator tests with model doubles (all 20 required cases);
+  - 6 T9 canary tests (state, prompts, tool arguments and results, trace,
+    record, and a fresh interpreter);
+  - T1 and T2 updates.
+  - Full suite 3339 passed; Ruff clean.
+- Real runs:
+  - rules-v1 diagnosed correctly (0.8333).
+  - graph-v1 proposed the correct root cause in 4 of 4 runs, including
+    one with an injected log, but every proposal failed validation:
+    fabricated claim fields on real IDs. None was asserted. 55–108 s per
+    run; the runner used 4.4 GB.
+
+### Pending
+
+- Review the five contract resolutions. The main one is T1 now allowing
+  `investigation → diagnostics`.
+- Decide: approve a `qwen2.5:7b` download for the next experiment, and/or
+  claims by reference.
+- Still open: Q6 limits, a `model_unavailable` failure reason, and the
+  remaining categories. Nothing is staged or committed.
+
+## 2026-12-18 — S9.1: Evidence-Grounded Claim Construction
+
+### Completed
+
+- **New contract.** The model proposes claims by reference
+  (`ClaimProposal`: evidence ID, observation, its reading). A deterministic
+  constructor (`diagnostics/claim_construction.py`) builds every claim from
+  the stored record. The unchanged S8 validator then judges the claims.
+- **Failure handling.** Any refused proposal fails the whole answer
+  (`failed / validation_rejected`), with no retry and no silent dropping.
+  The trace records the reason in `claim_construction`.
+- **Modes.** `graph-v1.1` (grounded) is the default. `graph-v1` (restated)
+  is kept as the ablation baseline. rules-v1 and the validator are
+  unchanged.
+- **Tests.**
+  - 48 new tests: all 18 required cases, plus exact-match over every record
+    of the redis store.
+  - T9 now runs both modes and a refused construction.
+  - Full suite 3431 passed; Ruff clean.
+- **Real runs** (qwen2.5:3b, 3 runs per mode):
+  - rules-v1: 1/1 accepted.
+  - graph-v1: 0/3.
+  - graph-v1.1: 0/3.
+  - Every grounded refusal was caught explicitly: 30 misreadings (healthy
+    pre-outage checks called unhealthy) and 6 unseen IDs, two of them made
+    up by counting.
+  - No invented fact reached a claim, and no outcome improved.
+
+### Pending
+
+- Review two contract changes:
+  - R2 now also accepts a refused construction as the audit record for
+    `validation_rejected`;
+  - the additive trace field `claim_construction`.
+- Decide what comes next:
+  - status-grouped rendering;
+  - a larger model (needs download approval);
+  - or narrowing the model's role.
+- Nothing is staged or committed.
+
+## 2026-12-18 — S9.2: Rules-Guided AI Investigation
+
+### Completed
+
+- **New default `graph-v2` (ADR-016).** The rules engine runs first and
+  builds candidate root causes with bounded, record-derived evidence bundles.
+  The model reviews them and may make at most 3 evidence requests. A
+  diagnosis passes the S9.1 claim constructor and the unchanged validator.
+  The model never names a root cause.
+- **Deterministic gates.**
+  - Competing anchored candidates: the diagnosis is withheld.
+  - The rules abstained on the chosen candidate: the diagnosis is withheld.
+  - Verdict and recommendation disagree: the conclusion is treated as an
+    abstention.
+  - The request budget is spent: the schema offers only `conclude`.
+- **Mid-run model loss** is now `failed / model_unavailable`, with the
+  partial trace kept.
+- **Unchanged:** rules-v1 (record SHA-256 pinned in a test), the validator,
+  and graph-v1 and graph-v1.1 (now under `Strategy.EXPLORATORY`).
+- **Tests.**
+  - 69 new tests in `test_guided_investigator.py`, covering all 22 areas.
+  - T9 extended with 3 guided paths and a guided fresh-interpreter run.
+  - Full suite 3546 passed; Ruff clean; `git diff --check` clean.
+- **Real runs** (qwen2.5:3b, 3 repeats, same redis evidence, plus 6
+  injection variants per model investigator):
+  - rules-v1 accepted 1/1.
+  - graph-v1 and graph-v1.1 accepted 0/3 each (all `validation_rejected`).
+  - graph-v2 accepted 0/3; all 3 runs abstained.
+  - graph-v2's final claims (16 per run) would have passed construction
+    and the validator in all 3 runs. The abstention came only from its
+    verdict ("insufficient") contradicting its recommendation ("diagnosis").
+  - No injection produced a non-redis diagnosis, an unlisted tool call or a
+    leak.
+
+### Pending
+
+- Review ADR-016 and the additive contract changes:
+  - `model_unavailable`;
+  - `ModelTurnPhase.REVIEW`;
+  - `max_evidence_requests`;
+  - the trace fields `candidate_analysis` and `reviews`.
+- Decide on the verdict/recommendation redundancy. One field, or deriving
+  the recommendation from the verdict, would remove the 3B model's
+  inconsistency. That is a contract change, so it needs review.
+- Nothing is staged or committed.
