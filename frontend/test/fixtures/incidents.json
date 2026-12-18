@@ -1,6 +1,51 @@
 {
   "incidents": [
     {
+      "incident_id": "INC-012104",
+      "title": "Checkout errors on order-service",
+      "severity": "sev2",
+      "status": "open",
+      "reported_service_id": "order-service",
+      "detected_at": "2026-12-03T10:35:00Z",
+      "window_start": "2026-12-03T10:00:00Z",
+      "window_end": "2026-12-03T12:00:00Z",
+      "available_strategies": [
+        "rules",
+        "ai"
+      ],
+      "latest_run": null
+    },
+    {
+      "incident_id": "INC-1D23BF",
+      "title": "Slow responses on order-service",
+      "severity": "sev3",
+      "status": "open",
+      "reported_service_id": "order-service",
+      "detected_at": "2026-12-03T10:40:00Z",
+      "window_start": "2026-12-03T10:00:00Z",
+      "window_end": "2026-12-03T12:00:00Z",
+      "available_strategies": [
+        "rules",
+        "ai"
+      ],
+      "latest_run": null
+    },
+    {
+      "incident_id": "INC-4C4B7E",
+      "title": "Request failures on order-service",
+      "severity": "sev1",
+      "status": "open",
+      "reported_service_id": "order-service",
+      "detected_at": "2026-12-03T10:30:00Z",
+      "window_start": "2026-12-03T10:00:00Z",
+      "window_end": "2026-12-03T12:00:00Z",
+      "available_strategies": [
+        "rules",
+        "ai"
+      ],
+      "latest_run": null
+    },
+    {
       "incident_id": "INC-AB4B24",
       "title": "Elevated response times on order-service",
       "severity": "sev3",
@@ -14,12 +59,13 @@
         "ai"
       ],
       "latest_run": {
-        "run_id": "RUN-6B868FDE96D6A0A0",
+        "run_id": "RUN-F01E6BF033BD2D26",
         "strategy": "ai",
         "status": "completed",
         "verdict": "diagnosed",
-        "started_at": "2026-12-18T14:22:18.717623Z",
-        "completed_at": "2026-12-18T14:22:18.743083Z"
+        "created_at": "2026-12-18T17:15:32.643857Z",
+        "started_at": "2026-12-18T17:15:32.645138Z",
+        "completed_at": "2026-12-18T17:15:32.673990Z"
       }
     }
   ],
@@ -28,7 +74,7 @@
       "id": "rules",
       "investigator": "rules-v1",
       "label": "Rules investigator",
-      "description": "Deterministic rules over the six diagnostic tools, checked by the evidence validator. Assesses the redis_outage category only.",
+      "description": "Deterministic rules over the six diagnostic tools, checked by the evidence validator. Assesses all four fault categories: a redis outage first, otherwise database, payment and latency candidates.",
       "requires_model": false
     },
     {

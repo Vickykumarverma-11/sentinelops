@@ -1,14 +1,23 @@
 {
-  "run_id": "RUN-D8471F6E4FB042CC",
+  "run_id": "RUN-4EAAF4A88BA34979",
   "incident_id": "INC-AB4B24",
   "strategy": "rules",
   "investigator": "rules-v1",
   "investigation_id": "INV-B24046306894",
   "status": "completed",
   "verdict": "diagnosed",
-  "started_at": "2026-12-18T14:22:18.705783Z",
-  "completed_at": "2026-12-18T14:22:18.711989Z",
-  "duration_ms": 6.2,
+  "terminal": true,
+  "created_at": "2026-12-18T17:15:32.628385Z",
+  "started_at": "2026-12-18T17:15:32.629705Z",
+  "completed_at": "2026-12-18T17:15:32.635770Z",
+  "updated_at": "2026-12-18T17:15:32.635770Z",
+  "duration_ms": 6.1,
+  "elapsed_ms": 6.1,
+  "poll_after_ms": null,
+  "progress": {
+    "tool_calls": 12,
+    "model_turns": 0
+  },
   "outcome": "diagnosed",
   "diagnosis": {
     "category": "redis_outage",
@@ -57,5 +66,6 @@
   "failure_reason": null,
   "error": null,
   "model": null,
-  "trace_available": true
+  "trace_available": true,
+  "trace_complete": true
 }

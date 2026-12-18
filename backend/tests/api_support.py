@@ -11,7 +11,7 @@ from sentinelops.api.app import create_app
 from sentinelops.api.catalog import write_catalog
 from sentinelops.api.settings import Settings
 from sentinelops.investigation import ModelUnavailableError
-from sentinelops.simulation.run import simulate_cache_outage
+from sentinelops.simulation.run import simulate_cache_outage, simulate_scenario
 from sentinelops.simulation.scenarios.loader import load_scenarios
 from sentinelops.simulation.scenarios.registry import ScenarioRegistry
 
@@ -23,6 +23,13 @@ def simulate(scenario_id: str = SCENARIO_ID):
     if scenario_id != SCENARIO_ID:
         scenario = scenario.model_copy(update={"scenario_id": scenario_id})
     return simulate_cache_outage(scenario=scenario, topology=approved_topology())
+
+
+def simulate_all():
+    """S11: every scenario, as ``scripts/export_incidents.py`` simulates them."""
+
+    scenarios = load_scenarios(SCENARIOS_DIR, ScenarioRegistry()).all()
+    return [simulate_scenario(scenario=s, topology=approved_topology()) for s in scenarios]
 
 
 def build_catalog(directory: Path, output) -> Path:

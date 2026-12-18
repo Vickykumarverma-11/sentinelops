@@ -80,9 +80,16 @@ is part-way through the ADR-013 migration:
   `graph-v1.1`) and S9.2 (rules-guided AI investigation, `graph-v2`,
   ADR-016) are committed (`9f5a65c`, verified 2026-12-18 at the start of S10).
 - S10 (first working product: FastAPI backend, SQLite persistence and the
-  Flutter Web dashboard, ADR-017) is implemented (2026-12-18), not
-  committed, and awaits developer review. Local setup:
+  Flutter Web dashboard, ADR-017) is committed (`9d59cdf`).
+- S10.1 (asynchronous runs with polling, partial traces, idempotent
+  submission, shutdown and restart recovery, and a real-browser E2E,
+  ADR-018) is implemented (2026-12-18), not committed, and awaits review. Local setup:
   `docs/LOCAL_DEVELOPMENT.md`.
+- S11 (multi-fault deterministic simulation, ADR-019) is implemented
+  (2026-12-19), not committed, and awaits review. All four root-cause
+  categories are simulated, exported and diagnosed by `rules-v1`. The
+  rules-guided AI with qwen2.5:3b had 0 of 12 diagnoses accepted (and 0
+  wrong). See `docs/architecture/MULTI_FAULT_SIMULATION.md` §9.
 
 The latest verified test results, with dates, are in
 `engineering/TEST_RESULTS.md`. The M8.3 verification (2026-12-12) passed

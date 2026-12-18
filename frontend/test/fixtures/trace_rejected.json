@@ -1,5 +1,7 @@
 {
-  "run_id": "RUN-482F73ECF85BEA32",
+  "run_id": "RUN-D384B32611882A24",
+  "run_status": "completed",
+  "complete": true,
   "investigation_id": "INV-E5D8A790CCA6",
   "incident_id": "INC-AB4B24",
   "investigator": "graph-v2",
@@ -26,7 +28,7 @@
         },
         {
           "label": "Duration (ms)",
-          "value": "0.036"
+          "value": "0.034"
         }
       ]
     },
@@ -101,7 +103,7 @@
         },
         {
           "label": "Duration (ms)",
-          "value": "0.364"
+          "value": "0.372"
         }
       ]
     },
@@ -125,7 +127,7 @@
         },
         {
           "label": "Duration (ms)",
-          "value": "0.087"
+          "value": "0.084"
         }
       ]
     },
@@ -210,7 +212,7 @@
         },
         {
           "label": "Duration (ms)",
-          "value": "0.684"
+          "value": "0.682"
         }
       ]
     },
@@ -247,7 +249,7 @@
         },
         {
           "label": "Duration (ms)",
-          "value": "0.366"
+          "value": "0.37"
         }
       ]
     },
@@ -300,7 +302,7 @@
         },
         {
           "label": "Duration (ms)",
-          "value": "0.325"
+          "value": "0.349"
         }
       ]
     },
@@ -350,7 +352,7 @@
         },
         {
           "label": "Duration (ms)",
-          "value": "0.249"
+          "value": "0.232"
         }
       ]
     },
@@ -435,7 +437,7 @@
         },
         {
           "label": "Duration (ms)",
-          "value": "0.961"
+          "value": "1.043"
         }
       ]
     },
@@ -472,7 +474,7 @@
         },
         {
           "label": "Duration (ms)",
-          "value": "0.311"
+          "value": "0.324"
         }
       ]
     },
@@ -525,7 +527,7 @@
         },
         {
           "label": "Duration (ms)",
-          "value": "0.343"
+          "value": "0.318"
         }
       ]
     },
@@ -575,7 +577,7 @@
         },
         {
           "label": "Duration (ms)",
-          "value": "0.23"
+          "value": "0.207"
         }
       ]
     },
@@ -625,7 +627,7 @@
         },
         {
           "label": "Duration (ms)",
-          "value": "0.25"
+          "value": "0.137"
         }
       ]
     },
@@ -698,7 +700,7 @@
         },
         {
           "label": "Duration (ms)",
-          "value": "0.096"
+          "value": "0.101"
         }
       ]
     },

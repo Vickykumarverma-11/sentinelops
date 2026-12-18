@@ -1,0 +1,36 @@
+{
+  "run_id": "RUN-9C7448D094B92043",
+  "incident_id": "INC-AB4B24",
+  "strategy": "ai",
+  "investigator": "graph-v2",
+  "investigation_id": "INV-E5D8A790CCA6",
+  "status": "error",
+  "verdict": "error",
+  "terminal": true,
+  "created_at": "2026-12-18T17:15:32.899434Z",
+  "started_at": "2026-12-18T17:15:32.900716Z",
+  "completed_at": "2026-12-18T17:15:32.924569Z",
+  "updated_at": "2026-12-18T17:15:32.924569Z",
+  "duration_ms": 23.9,
+  "elapsed_ms": 23.9,
+  "poll_after_ms": null,
+  "progress": {
+    "tool_calls": 12,
+    "model_turns": 0
+  },
+  "outcome": null,
+  "diagnosis": null,
+  "confidence": null,
+  "explanation": null,
+  "supporting_evidence_ids": [],
+  "contradicting_evidence_ids": [],
+  "abstention_reason": null,
+  "failure_reason": null,
+  "error": {
+    "code": "investigation_error",
+    "message": "The investigation stopped with an internal error. Details are in the server log. The steps recorded before the error are kept in the trace."
+  },
+  "model": null,
+  "trace_available": true,
+  "trace_complete": false
+}

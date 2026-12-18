@@ -33,10 +33,26 @@ class _TraceViewState extends State<TraceView> {
     return PageBody(
       children: [
         SectionCard(
-          title: 'Agent trace · ${trace.investigator}',
+          title: 'Agent trace · ${trace.investigator ?? 'not started'}',
           child: Column(
             crossAxisAlignment: CrossAxisAlignment.start,
             children: [
+              if (!trace.complete) ...[
+                Container(
+                  key: const Key('partial-trace-notice'),
+                  width: double.infinity,
+                  padding: const EdgeInsets.all(12),
+                  color: Theme.of(context).colorScheme.secondaryContainer,
+                  child: Text(
+                    trace.runStatus == 'error'
+                        ? 'Partial trace: the steps recorded before this run stopped. '
+                              'There is no result.'
+                        : 'Partial trace: the steps recorded so far. It updates while '
+                              'the investigation runs.',
+                  ),
+                ),
+                const SizedBox(height: 12),
+              ],
               Wrap(
                 spacing: 8,
                 runSpacing: 8,
@@ -154,6 +170,7 @@ class TraceEventTile extends StatelessWidget {
     TraceEventKind.proposedDiagnosis => Icons.lightbulb_outline,
     TraceEventKind.validation => Icons.verified_user_outlined,
     TraceEventKind.finalDecision => Icons.flag_outlined,
+    TraceEventKind.runError => Icons.report_outlined,
     TraceEventKind.unknown => Icons.circle_outlined,
   };
 
@@ -199,7 +216,7 @@ class TraceEventTile extends StatelessWidget {
       childrenPadding: const EdgeInsets.fromLTRB(72, 0, 16, 16),
       expandedCrossAxisAlignment: CrossAxisAlignment.start,
       children: [
-        SelectableText(event.summary),
+        ReadableText(event.summary),
         const SizedBox(height: 8),
         for (final d in event.details) InfoRow(d.label, d.value),
         if (event.evidenceCount > 0) ...[
@@ -210,7 +227,7 @@ class TraceEventTile extends StatelessWidget {
             style: Theme.of(context).textTheme.bodySmall,
           ),
           const SizedBox(height: 4),
-          SelectableText(
+          ReadableText(
             event.evidenceIds.join(', '),
             style: const TextStyle(fontFamily: 'monospace', fontSize: 12),
           ),

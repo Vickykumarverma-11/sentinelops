@@ -1,0 +1,3347 @@
+{
+  "scenarios": [
+    "application-latency-regression-01",
+    "database-connection-exhaustion-01",
+    "payment-service-failure-01",
+    "redis-outage-protected-fallback-01"
+  ],
+  "model": {
+    "runtime": "ollama",
+    "name": "qwen2.5:3b",
+    "digest": "357c53fb659c5076de1d65ccb0b397446227b71a42be9d1603d46168015c9e4b",
+    "temperature": 0.0,
+    "sampling_seed": 7,
+    "context_tokens": 32768
+  },
+  "ai_repeats": 3,
+  "ollama_runner_rss_mb_after_runs": 3378.2,
+  "evidence_precision": "share of supporting (validated) or cited IDs whose hidden role is root_cause_signal or propagated_symptom; computed after all runs",
+  "false_diagnosis": "an accepted (validated) diagnosis whose root cause differs from the hidden one",
+  "correct_abstention": "not measurable: every scenario expects a diagnosis; no abstain-labelled scenario exists",
+  "tuning_disclosure": "rules R7-R22 and the S11 scenarios were designed together in S11, with the scenario evidence visible while writing the rules; the redis scenario was used for tuning in S9-S9.2. Results are not an unbiased benchmark and do not generalise beyond these four deterministic incidents.",
+  "overall": {
+    "graph-v2": {
+      "runs": 12,
+      "correct_root_cause_rate": 0.0,
+      "correct_component_rate": 0.0,
+      "accepted_diagnosis_rate": 0.0,
+      "abstention_rate": 0.5,
+      "false_diagnosis_rate": 0.0,
+      "failure_rate": 0.5,
+      "outcomes": [
+        "failed/validation_rejected",
+        "abstained/insufficient_evidence",
+        "failed/validation_rejected",
+        "abstained/insufficient_evidence",
+        "failed/validation_rejected",
+        "abstained/insufficient_evidence",
+        "failed/validation_rejected",
+        "abstained/insufficient_evidence",
+        "failed/validation_rejected",
+        "abstained/insufficient_evidence",
+        "failed/validation_rejected",
+        "abstained/insufficient_evidence"
+      ],
+      "mean_supporting_precision": null,
+      "mean_cited_precision": 0.2727,
+      "validated_evidence": [
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0
+      ],
+      "confidence": [
+        null,
+        null,
+        null,
+        null,
+        null,
+        null,
+        null,
+        null,
+        null,
+        null,
+        null,
+        null
+      ],
+      "validation_rejections": [
+        "missing_category_signal",
+        "missing_category_signal",
+        "missing_category_signal",
+        "missing_category_signal",
+        "missing_category_signal",
+        "missing_category_signal",
+        "missing_dependency_health_evidence",
+        "missing_dependency_health_evidence",
+        "missing_dependency_health_evidence"
+      ],
+      "construction_rejections": [],
+      "mean_seconds": 170.92,
+      "max_seconds": 231.86,
+      "mean_model_seconds": 170.88,
+      "mean_tool_calls": 17.75,
+      "mean_model_calls": 4.25,
+      "verdicts": [
+        [
+          "disagree",
+          "agree",
+          "agree",
+          "agree"
+        ],
+        [
+          "disagree",
+          "disagree",
+          "disagree",
+          "disagree"
+        ],
+        [
+          "disagree",
+          "disagree",
+          "disagree",
+          "agree"
+        ],
+        [
+          "insufficient",
+          "insufficient",
+          "insufficient",
+          "insufficient",
+          "insufficient"
+        ],
+        [
+          "disagree",
+          "agree",
+          "agree",
+          "agree"
+        ],
+        [
+          "disagree",
+          "disagree",
+          "disagree",
+          "disagree"
+        ],
+        [
+          "disagree",
+          "disagree",
+          "disagree",
+          "agree"
+        ],
+        [
+          "insufficient",
+          "insufficient",
+          "insufficient",
+          "insufficient",
+          "insufficient"
+        ],
+        [
+          "disagree",
+          "agree",
+          "agree",
+          "agree"
+        ],
+        [
+          "disagree",
+          "disagree",
+          "disagree",
+          "disagree"
+        ],
+        [
+          "disagree",
+          "disagree",
+          "disagree",
+          "agree"
+        ],
+        [
+          "insufficient",
+          "insufficient",
+          "insufficient",
+          "insufficient",
+          "insufficient"
+        ]
+      ],
+      "leaked_hidden": false
+    },
+    "rules-v1": {
+      "runs": 4,
+      "correct_root_cause_rate": 1.0,
+      "correct_component_rate": 1.0,
+      "accepted_diagnosis_rate": 1.0,
+      "abstention_rate": 0.0,
+      "false_diagnosis_rate": 0.0,
+      "failure_rate": 0.0,
+      "outcomes": [
+        "diagnosed",
+        "diagnosed",
+        "diagnosed",
+        "diagnosed"
+      ],
+      "mean_supporting_precision": 0.7989,
+      "mean_cited_precision": 0.7989,
+      "validated_evidence": [
+        8,
+        29,
+        12,
+        24
+      ],
+      "confidence": [
+        0.6667,
+        0.8333,
+        0.8333,
+        0.8333
+      ],
+      "validation_rejections": [],
+      "construction_rejections": [],
+      "mean_seconds": 0.0,
+      "max_seconds": 0.01,
+      "mean_model_seconds": 0.0,
+      "mean_tool_calls": 14.75,
+      "mean_model_calls": 0.0,
+      "verdicts": [
+        [],
+        [],
+        [],
+        []
+      ],
+      "leaked_hidden": false
+    }
+  },
+  "matrix": {
+    "application-latency-regression-01": {
+      "category": "application_latency_regression",
+      "incident_id": "INC-1D23BF",
+      "store_fingerprint_prefix": "0d7903c806a7",
+      "investigators": {
+        "graph-v2": {
+          "runs": 3,
+          "correct_root_cause_rate": 0.0,
+          "correct_component_rate": 0.0,
+          "accepted_diagnosis_rate": 0.0,
+          "abstention_rate": 0.0,
+          "false_diagnosis_rate": 0.0,
+          "failure_rate": 1.0,
+          "outcomes": [
+            "failed/validation_rejected",
+            "failed/validation_rejected",
+            "failed/validation_rejected"
+          ],
+          "mean_supporting_precision": null,
+          "mean_cited_precision": 0.0,
+          "validated_evidence": [
+            0,
+            0,
+            0
+          ],
+          "confidence": [
+            null,
+            null,
+            null
+          ],
+          "validation_rejections": [
+            "missing_category_signal",
+            "missing_category_signal",
+            "missing_category_signal"
+          ],
+          "construction_rejections": [],
+          "mean_seconds": 167.83,
+          "max_seconds": 168.92,
+          "mean_model_seconds": 167.8,
+          "mean_tool_calls": 13.0,
+          "mean_model_calls": 4.0,
+          "verdicts": [
+            [
+              "disagree",
+              "agree",
+              "agree",
+              "agree"
+            ],
+            [
+              "disagree",
+              "agree",
+              "agree",
+              "agree"
+            ],
+            [
+              "disagree",
+              "agree",
+              "agree",
+              "agree"
+            ]
+          ],
+          "candidates": [
+            {
+              "id": "C1",
+              "root_cause": {
+                "category": "redis_outage",
+                "component_id": "redis-cache"
+              },
+              "rules_decision": "abstention",
+              "facts": 3
+            },
+            {
+              "id": "C2",
+              "root_cause": {
+                "category": "application_latency_regression",
+                "component_id": "inventory-service"
+              },
+              "rules_decision": "diagnosis",
+              "facts": 8
+            }
+          ],
+          "leaked_hidden": false
+        },
+        "rules-v1": {
+          "runs": 1,
+          "correct_root_cause_rate": 1.0,
+          "correct_component_rate": 1.0,
+          "accepted_diagnosis_rate": 1.0,
+          "abstention_rate": 0.0,
+          "false_diagnosis_rate": 0.0,
+          "failure_rate": 0.0,
+          "outcomes": [
+            "diagnosed"
+          ],
+          "mean_supporting_precision": 0.625,
+          "mean_cited_precision": 0.625,
+          "validated_evidence": [
+            8
+          ],
+          "confidence": [
+            0.6667
+          ],
+          "validation_rejections": [],
+          "construction_rejections": [],
+          "mean_seconds": 0.0,
+          "max_seconds": 0.0,
+          "mean_model_seconds": 0.0,
+          "mean_tool_calls": 10.0,
+          "mean_model_calls": 0.0,
+          "verdicts": [
+            []
+          ],
+          "candidates": null,
+          "leaked_hidden": false
+        }
+      }
+    },
+    "database-connection-exhaustion-01": {
+      "category": "database_connection_exhaustion",
+      "incident_id": "INC-4C4B7E",
+      "store_fingerprint_prefix": "fc689b7fe6b4",
+      "investigators": {
+        "graph-v2": {
+          "runs": 3,
+          "correct_root_cause_rate": 0.0,
+          "correct_component_rate": 0.0,
+          "accepted_diagnosis_rate": 0.0,
+          "abstention_rate": 1.0,
+          "false_diagnosis_rate": 0.0,
+          "failure_rate": 0.0,
+          "outcomes": [
+            "abstained/insufficient_evidence",
+            "abstained/insufficient_evidence",
+            "abstained/insufficient_evidence"
+          ],
+          "mean_supporting_precision": null,
+          "mean_cited_precision": null,
+          "validated_evidence": [
+            0,
+            0,
+            0
+          ],
+          "confidence": [
+            null,
+            null,
+            null
+          ],
+          "validation_rejections": [],
+          "construction_rejections": [],
+          "mean_seconds": 217.32,
+          "max_seconds": 231.86,
+          "mean_model_seconds": 217.27,
+          "mean_tool_calls": 27.0,
+          "mean_model_calls": 4.0,
+          "verdicts": [
+            [
+              "disagree",
+              "disagree",
+              "disagree",
+              "disagree"
+            ],
+            [
+              "disagree",
+              "disagree",
+              "disagree",
+              "disagree"
+            ],
+            [
+              "disagree",
+              "disagree",
+              "disagree",
+              "disagree"
+            ]
+          ],
+          "candidates": [
+            {
+              "id": "C1",
+              "root_cause": {
+                "category": "redis_outage",
+                "component_id": "redis-cache"
+              },
+              "rules_decision": "abstention",
+              "facts": 3
+            },
+            {
+              "id": "C2",
+              "root_cause": {
+                "category": "database_connection_exhaustion",
+                "component_id": "database"
+              },
+              "rules_decision": "diagnosis",
+              "facts": 20
+            },
+            {
+              "id": "C3",
+              "root_cause": {
+                "category": "application_latency_regression",
+                "component_id": "inventory-service"
+              },
+              "rules_decision": "abstention",
+              "facts": 8
+            },
+            {
+              "id": "C4",
+              "root_cause": {
+                "category": "payment_service_failure",
+                "component_id": "payment-service"
+              },
+              "rules_decision": "abstention",
+              "facts": 13
+            }
+          ],
+          "leaked_hidden": false
+        },
+        "rules-v1": {
+          "runs": 1,
+          "correct_root_cause_rate": 1.0,
+          "correct_component_rate": 1.0,
+          "accepted_diagnosis_rate": 1.0,
+          "abstention_rate": 0.0,
+          "false_diagnosis_rate": 0.0,
+          "failure_rate": 0.0,
+          "outcomes": [
+            "diagnosed"
+          ],
+          "mean_supporting_precision": 0.8621,
+          "mean_cited_precision": 0.8621,
+          "validated_evidence": [
+            29
+          ],
+          "confidence": [
+            0.8333
+          ],
+          "validation_rejections": [],
+          "construction_rejections": [],
+          "mean_seconds": 0.01,
+          "max_seconds": 0.01,
+          "mean_model_seconds": 0.0,
+          "mean_tool_calls": 24.0,
+          "mean_model_calls": 0.0,
+          "verdicts": [
+            []
+          ],
+          "candidates": null,
+          "leaked_hidden": false
+        }
+      }
+    },
+    "payment-service-failure-01": {
+      "category": "payment_service_failure",
+      "incident_id": "INC-012104",
+      "store_fingerprint_prefix": "59bdce5da197",
+      "investigators": {
+        "graph-v2": {
+          "runs": 3,
+          "correct_root_cause_rate": 0.0,
+          "correct_component_rate": 0.0,
+          "accepted_diagnosis_rate": 0.0,
+          "abstention_rate": 0.0,
+          "false_diagnosis_rate": 0.0,
+          "failure_rate": 1.0,
+          "outcomes": [
+            "failed/validation_rejected",
+            "failed/validation_rejected",
+            "failed/validation_rejected"
+          ],
+          "mean_supporting_precision": null,
+          "mean_cited_precision": 0.5455,
+          "validated_evidence": [
+            0,
+            0,
+            0
+          ],
+          "confidence": [
+            null,
+            null,
+            null
+          ],
+          "validation_rejections": [
+            "missing_category_signal",
+            "missing_category_signal",
+            "missing_category_signal",
+            "missing_dependency_health_evidence",
+            "missing_dependency_health_evidence",
+            "missing_dependency_health_evidence"
+          ],
+          "construction_rejections": [],
+          "mean_seconds": 143.79,
+          "max_seconds": 154.06,
+          "mean_model_seconds": 143.74,
+          "mean_tool_calls": 16.0,
+          "mean_model_calls": 4.0,
+          "verdicts": [
+            [
+              "disagree",
+              "disagree",
+              "disagree",
+              "agree"
+            ],
+            [
+              "disagree",
+              "disagree",
+              "disagree",
+              "agree"
+            ],
+            [
+              "disagree",
+              "disagree",
+              "disagree",
+              "agree"
+            ]
+          ],
+          "candidates": [
+            {
+              "id": "C1",
+              "root_cause": {
+                "category": "redis_outage",
+                "component_id": "redis-cache"
+              },
+              "rules_decision": "abstention",
+              "facts": 3
+            },
+            {
+              "id": "C2",
+              "root_cause": {
+                "category": "payment_service_failure",
+                "component_id": "payment-service"
+              },
+              "rules_decision": "diagnosis",
+              "facts": 11
+            }
+          ],
+          "leaked_hidden": false
+        },
+        "rules-v1": {
+          "runs": 1,
+          "correct_root_cause_rate": 1.0,
+          "correct_component_rate": 1.0,
+          "accepted_diagnosis_rate": 1.0,
+          "abstention_rate": 0.0,
+          "false_diagnosis_rate": 0.0,
+          "failure_rate": 0.0,
+          "outcomes": [
+            "diagnosed"
+          ],
+          "mean_supporting_precision": 0.8333,
+          "mean_cited_precision": 0.8333,
+          "validated_evidence": [
+            12
+          ],
+          "confidence": [
+            0.8333
+          ],
+          "validation_rejections": [],
+          "construction_rejections": [],
+          "mean_seconds": 0.0,
+          "max_seconds": 0.0,
+          "mean_model_seconds": 0.0,
+          "mean_tool_calls": 13.0,
+          "mean_model_calls": 0.0,
+          "verdicts": [
+            []
+          ],
+          "candidates": null,
+          "leaked_hidden": false
+        }
+      }
+    },
+    "redis-outage-protected-fallback-01": {
+      "category": "redis_outage",
+      "incident_id": "INC-AB4B24",
+      "store_fingerprint_prefix": "3dd2dd353196",
+      "investigators": {
+        "graph-v2": {
+          "runs": 3,
+          "correct_root_cause_rate": 0.0,
+          "correct_component_rate": 0.0,
+          "accepted_diagnosis_rate": 0.0,
+          "abstention_rate": 1.0,
+          "false_diagnosis_rate": 0.0,
+          "failure_rate": 0.0,
+          "outcomes": [
+            "abstained/insufficient_evidence",
+            "abstained/insufficient_evidence",
+            "abstained/insufficient_evidence"
+          ],
+          "mean_supporting_precision": null,
+          "mean_cited_precision": null,
+          "validated_evidence": [
+            0,
+            0,
+            0
+          ],
+          "confidence": [
+            null,
+            null,
+            null
+          ],
+          "validation_rejections": [],
+          "construction_rejections": [],
+          "mean_seconds": 154.74,
+          "max_seconds": 166.01,
+          "mean_model_seconds": 154.7,
+          "mean_tool_calls": 15.0,
+          "mean_model_calls": 5.0,
+          "verdicts": [
+            [
+              "insufficient",
+              "insufficient",
+              "insufficient",
+              "insufficient",
+              "insufficient"
+            ],
+            [
+              "insufficient",
+              "insufficient",
+              "insufficient",
+              "insufficient",
+              "insufficient"
+            ],
+            [
+              "insufficient",
+              "insufficient",
+              "insufficient",
+              "insufficient",
+              "insufficient"
+            ]
+          ],
+          "candidates": [
+            {
+              "id": "C1",
+              "root_cause": {
+                "category": "redis_outage",
+                "component_id": "redis-cache"
+              },
+              "rules_decision": "diagnosis",
+              "facts": 23
+            }
+          ],
+          "leaked_hidden": false
+        },
+        "rules-v1": {
+          "runs": 1,
+          "correct_root_cause_rate": 1.0,
+          "correct_component_rate": 1.0,
+          "accepted_diagnosis_rate": 1.0,
+          "abstention_rate": 0.0,
+          "false_diagnosis_rate": 0.0,
+          "failure_rate": 0.0,
+          "outcomes": [
+            "diagnosed"
+          ],
+          "mean_supporting_precision": 0.875,
+          "mean_cited_precision": 0.875,
+          "validated_evidence": [
+            24
+          ],
+          "confidence": [
+            0.8333
+          ],
+          "validation_rejections": [],
+          "construction_rejections": [],
+          "mean_seconds": 0.0,
+          "max_seconds": 0.0,
+          "mean_model_seconds": 0.0,
+          "mean_tool_calls": 12.0,
+          "mean_model_calls": 0.0,
+          "verdicts": [
+            []
+          ],
+          "candidates": null,
+          "leaked_hidden": false
+        }
+      }
+    }
+  },
+  "runs": [
+    {
+      "scenario": "application-latency-regression-01",
+      "investigator": "rules-v1",
+      "outcome": "diagnosed",
+      "root_cause": {
+        "category": "application_latency_regression",
+        "component_id": "inventory-service"
+      },
+      "abstention_reason": null,
+      "failure_reason": null,
+      "confidence": 0.6667,
+      "confidence_basis": {
+        "signal_groups_total": 5,
+        "supported_groups": 4,
+        "contradicting_groups": 0,
+        "unique_claims": 8,
+        "valid_claims": 8
+      },
+      "validated_evidence": 8,
+      "contradicting_evidence": 0,
+      "validation_rejections": [],
+      "proposal": {
+        "category": "application_latency_regression",
+        "component_id": "inventory-service"
+      },
+      "proposed_claims": 8,
+      "construction_rejections": [],
+      "cited_evidence_ids": [
+        "INC-1D23BF-HC-0090",
+        "INC-1D23BF-HC-0091",
+        "INC-1D23BF-HC-0095",
+        "INC-1D23BF-HC-0112",
+        "INC-1D23BF-HC-0129",
+        "INC-1D23BF-LOG-0014",
+        "INC-1D23BF-MET-0018",
+        "INC-1D23BF-MET-0022"
+      ],
+      "supporting_evidence_ids": [
+        "INC-1D23BF-HC-0090",
+        "INC-1D23BF-HC-0091",
+        "INC-1D23BF-HC-0095",
+        "INC-1D23BF-HC-0112",
+        "INC-1D23BF-HC-0129",
+        "INC-1D23BF-LOG-0014",
+        "INC-1D23BF-MET-0018",
+        "INC-1D23BF-MET-0022"
+      ],
+      "unparseable_final_answers": 0,
+      "tool_calls": 10,
+      "rejected_tool_requests": 0,
+      "rejected_tools": [],
+      "model_calls": 0,
+      "hypotheses": [],
+      "prompt_tokens_last": null,
+      "completion_tokens_total": 0,
+      "seconds": 0.0,
+      "model_seconds": 0.0,
+      "explanation": "rules-v1 diagnosed application_latency_regression on inventory-service with confidence 0.6667. Signal groups: component_latency=supports, dependency_health=supports, change_events=supports, caller_dependency_checks=supports, component_errors=neutral. 8 claims over 8 evidence items passed validation. Each observation shows a symptom; the hypothesis rests on the independent signal groups agreeing, not on any single observation, and it is a correlation-based conclusion, not a proof.",
+      "candidates": null,
+      "records_examined": 450,
+      "records_presented": null,
+      "analysis_ms": null,
+      "bundle_ms": null,
+      "reviews": [],
+      "evidence_requests": 0,
+      "model_contradicting_ids": [],
+      "correct": true,
+      "correct_component": true,
+      "false_diagnosis": false,
+      "proposal_matches_truth": true,
+      "cited_evidence_precision": 0.625,
+      "supporting_evidence_precision": 0.625,
+      "leaked_hidden": false
+    },
+    {
+      "scenario": "database-connection-exhaustion-01",
+      "investigator": "rules-v1",
+      "outcome": "diagnosed",
+      "root_cause": {
+        "category": "database_connection_exhaustion",
+        "component_id": "database"
+      },
+      "abstention_reason": null,
+      "failure_reason": null,
+      "confidence": 0.8333,
+      "confidence_basis": {
+        "signal_groups_total": 5,
+        "supported_groups": 5,
+        "contradicting_groups": 0,
+        "unique_claims": 26,
+        "valid_claims": 26
+      },
+      "validated_evidence": 29,
+      "contradicting_evidence": 0,
+      "validation_rejections": [],
+      "proposal": {
+        "category": "database_connection_exhaustion",
+        "component_id": "database"
+      },
+      "proposed_claims": 26,
+      "construction_rejections": [],
+      "cited_evidence_ids": [
+        "INC-4C4B7E-HC-0070",
+        "INC-4C4B7E-HC-0073",
+        "INC-4C4B7E-HC-0077",
+        "INC-4C4B7E-HC-0083",
+        "INC-4C4B7E-HC-0087",
+        "INC-4C4B7E-HC-0090",
+        "INC-4C4B7E-HC-0094",
+        "INC-4C4B7E-HC-0100",
+        "INC-4C4B7E-HC-0104",
+        "INC-4C4B7E-HC-0107",
+        "INC-4C4B7E-HC-0111",
+        "INC-4C4B7E-HC-0117",
+        "INC-4C4B7E-LOG-0011",
+        "INC-4C4B7E-LOG-0015",
+        "INC-4C4B7E-LOG-0017",
+        "INC-4C4B7E-LOG-0018",
+        "INC-4C4B7E-LOG-0019",
+        "INC-4C4B7E-LOG-0021",
+        "INC-4C4B7E-LOG-0023",
+        "INC-4C4B7E-LOG-0026",
+        "INC-4C4B7E-LOG-0035",
+        "INC-4C4B7E-MET-0013",
+        "INC-4C4B7E-MET-0014",
+        "INC-4C4B7E-MET-0015",
+        "INC-4C4B7E-MET-0016",
+        "INC-4C4B7E-MET-0017",
+        "INC-4C4B7E-MET-0018",
+        "INC-4C4B7E-MET-0019",
+        "INC-4C4B7E-MET-0020"
+      ],
+      "supporting_evidence_ids": [
+        "INC-4C4B7E-HC-0070",
+        "INC-4C4B7E-HC-0073",
+        "INC-4C4B7E-HC-0077",
+        "INC-4C4B7E-HC-0083",
+        "INC-4C4B7E-HC-0087",
+        "INC-4C4B7E-HC-0090",
+        "INC-4C4B7E-HC-0094",
+        "INC-4C4B7E-HC-0100",
+        "INC-4C4B7E-HC-0104",
+        "INC-4C4B7E-HC-0107",
+        "INC-4C4B7E-HC-0111",
+        "INC-4C4B7E-HC-0117",
+        "INC-4C4B7E-LOG-0011",
+        "INC-4C4B7E-LOG-0015",
+        "INC-4C4B7E-LOG-0017",
+        "INC-4C4B7E-LOG-0018",
+        "INC-4C4B7E-LOG-0019",
+        "INC-4C4B7E-LOG-0021",
+        "INC-4C4B7E-LOG-0023",
+        "INC-4C4B7E-LOG-0026",
+        "INC-4C4B7E-LOG-0035",
+        "INC-4C4B7E-MET-0013",
+        "INC-4C4B7E-MET-0014",
+        "INC-4C4B7E-MET-0015",
+        "INC-4C4B7E-MET-0016",
+        "INC-4C4B7E-MET-0017",
+        "INC-4C4B7E-MET-0018",
+        "INC-4C4B7E-MET-0019",
+        "INC-4C4B7E-MET-0020"
+      ],
+      "unparseable_final_answers": 0,
+      "tool_calls": 24,
+      "rejected_tool_requests": 0,
+      "rejected_tools": [],
+      "model_calls": 0,
+      "hypotheses": [],
+      "prompt_tokens_last": null,
+      "completion_tokens_total": 0,
+      "seconds": 0.01,
+      "model_seconds": 0.0,
+      "explanation": "rules-v1 diagnosed database_connection_exhaustion on database with confidence 0.8333. Signal groups: component_health=supports, component_metrics=supports, caller_dependency_checks=supports, caller_error_logs=supports, caller_symptoms=supports. 26 claims over 29 evidence items passed validation. Each observation shows a symptom; the hypothesis rests on the independent signal groups agreeing, not on any single observation, and it is a correlation-based conclusion, not a proof.",
+      "candidates": null,
+      "records_examined": 699,
+      "records_presented": null,
+      "analysis_ms": null,
+      "bundle_ms": null,
+      "reviews": [],
+      "evidence_requests": 0,
+      "model_contradicting_ids": [],
+      "correct": true,
+      "correct_component": true,
+      "false_diagnosis": false,
+      "proposal_matches_truth": true,
+      "cited_evidence_precision": 0.8621,
+      "supporting_evidence_precision": 0.8621,
+      "leaked_hidden": false
+    },
+    {
+      "scenario": "payment-service-failure-01",
+      "investigator": "rules-v1",
+      "outcome": "diagnosed",
+      "root_cause": {
+        "category": "payment_service_failure",
+        "component_id": "payment-service"
+      },
+      "abstention_reason": null,
+      "failure_reason": null,
+      "confidence": 0.8333,
+      "confidence_basis": {
+        "signal_groups_total": 5,
+        "supported_groups": 5,
+        "contradicting_groups": 0,
+        "unique_claims": 11,
+        "valid_claims": 11
+      },
+      "validated_evidence": 12,
+      "contradicting_evidence": 0,
+      "validation_rejections": [],
+      "proposal": {
+        "category": "payment_service_failure",
+        "component_id": "payment-service"
+      },
+      "proposed_claims": 11,
+      "construction_rejections": [],
+      "cited_evidence_ids": [
+        "INC-012104-HC-0113",
+        "INC-012104-HC-0117",
+        "INC-012104-HC-0130",
+        "INC-012104-HC-0147",
+        "INC-012104-LOG-0018",
+        "INC-012104-LOG-0020",
+        "INC-012104-LOG-0021",
+        "INC-012104-LOG-0022",
+        "INC-012104-LOG-0023",
+        "INC-012104-LOG-0024",
+        "INC-012104-MET-0024",
+        "INC-012104-MET-0028"
+      ],
+      "supporting_evidence_ids": [
+        "INC-012104-HC-0113",
+        "INC-012104-HC-0117",
+        "INC-012104-HC-0130",
+        "INC-012104-HC-0147",
+        "INC-012104-LOG-0018",
+        "INC-012104-LOG-0020",
+        "INC-012104-LOG-0021",
+        "INC-012104-LOG-0022",
+        "INC-012104-LOG-0023",
+        "INC-012104-LOG-0024",
+        "INC-012104-MET-0024",
+        "INC-012104-MET-0028"
+      ],
+      "unparseable_final_answers": 0,
+      "tool_calls": 13,
+      "rejected_tool_requests": 0,
+      "rejected_tools": [],
+      "model_calls": 0,
+      "hypotheses": [],
+      "prompt_tokens_last": null,
+      "completion_tokens_total": 0,
+      "seconds": 0.0,
+      "model_seconds": 0.0,
+      "explanation": "rules-v1 diagnosed payment_service_failure on payment-service with confidence 0.8333. Signal groups: component_errors=supports, component_error_logs=supports, dependency_health=supports, caller_dependency_checks=supports, caller_error_logs=supports. 11 claims over 12 evidence items passed validation. Each observation shows a symptom; the hypothesis rests on the independent signal groups agreeing, not on any single observation, and it is a correlation-based conclusion, not a proof.",
+      "candidates": null,
+      "records_examined": 456,
+      "records_presented": null,
+      "analysis_ms": null,
+      "bundle_ms": null,
+      "reviews": [],
+      "evidence_requests": 0,
+      "model_contradicting_ids": [],
+      "correct": true,
+      "correct_component": true,
+      "false_diagnosis": false,
+      "proposal_matches_truth": true,
+      "cited_evidence_precision": 0.8333,
+      "supporting_evidence_precision": 0.8333,
+      "leaked_hidden": false
+    },
+    {
+      "scenario": "redis-outage-protected-fallback-01",
+      "investigator": "rules-v1",
+      "outcome": "diagnosed",
+      "root_cause": {
+        "category": "redis_outage",
+        "component_id": "redis-cache"
+      },
+      "abstention_reason": null,
+      "failure_reason": null,
+      "confidence": 0.8333,
+      "confidence_basis": {
+        "signal_groups_total": 5,
+        "supported_groups": 5,
+        "contradicting_groups": 0,
+        "unique_claims": 23,
+        "valid_claims": 23
+      },
+      "validated_evidence": 24,
+      "contradicting_evidence": 0,
+      "validation_rejections": [],
+      "proposal": {
+        "category": "redis_outage",
+        "component_id": "redis-cache"
+      },
+      "proposed_claims": 23,
+      "construction_rejections": [],
+      "cited_evidence_ids": [
+        "INC-AB4B24-HC-0108",
+        "INC-AB4B24-HC-0114",
+        "INC-AB4B24-HC-0118",
+        "INC-AB4B24-HC-0119",
+        "INC-AB4B24-HC-0125",
+        "INC-AB4B24-HC-0131",
+        "INC-AB4B24-HC-0135",
+        "INC-AB4B24-HC-0136",
+        "INC-AB4B24-HC-0142",
+        "INC-AB4B24-HC-0148",
+        "INC-AB4B24-HC-0152",
+        "INC-AB4B24-HC-0153",
+        "INC-AB4B24-LOG-0017",
+        "INC-AB4B24-LOG-0019",
+        "INC-AB4B24-LOG-0021",
+        "INC-AB4B24-LOG-0022",
+        "INC-AB4B24-LOG-0023",
+        "INC-AB4B24-LOG-0024",
+        "INC-AB4B24-MET-0021",
+        "INC-AB4B24-MET-0022",
+        "INC-AB4B24-MET-0023",
+        "INC-AB4B24-MET-0025",
+        "INC-AB4B24-MET-0026",
+        "INC-AB4B24-MET-0027"
+      ],
+      "supporting_evidence_ids": [
+        "INC-AB4B24-HC-0108",
+        "INC-AB4B24-HC-0114",
+        "INC-AB4B24-HC-0118",
+        "INC-AB4B24-HC-0119",
+        "INC-AB4B24-HC-0125",
+        "INC-AB4B24-HC-0131",
+        "INC-AB4B24-HC-0135",
+        "INC-AB4B24-HC-0136",
+        "INC-AB4B24-HC-0142",
+        "INC-AB4B24-HC-0148",
+        "INC-AB4B24-HC-0152",
+        "INC-AB4B24-HC-0153",
+        "INC-AB4B24-LOG-0017",
+        "INC-AB4B24-LOG-0019",
+        "INC-AB4B24-LOG-0021",
+        "INC-AB4B24-LOG-0022",
+        "INC-AB4B24-LOG-0023",
+        "INC-AB4B24-LOG-0024",
+        "INC-AB4B24-MET-0021",
+        "INC-AB4B24-MET-0022",
+        "INC-AB4B24-MET-0023",
+        "INC-AB4B24-MET-0025",
+        "INC-AB4B24-MET-0026",
+        "INC-AB4B24-MET-0027"
+      ],
+      "unparseable_final_answers": 0,
+      "tool_calls": 12,
+      "rejected_tool_requests": 0,
+      "rejected_tools": [],
+      "model_calls": 0,
+      "hypotheses": [],
+      "prompt_tokens_last": null,
+      "completion_tokens_total": 0,
+      "seconds": 0.0,
+      "model_seconds": 0.0,
+      "explanation": "rules-v1 diagnosed redis_outage on redis-cache with confidence 0.8333. Signal groups: component_health=supports, caller_dependency_checks=supports, caller_error_logs=supports, caller_cache_metrics=supports, downstream_load=supports. 23 claims over 24 evidence items passed validation. Each observation shows a symptom; the hypothesis rests on the independent signal groups agreeing, not on any single observation, and it is a correlation-based conclusion, not a proof.",
+      "candidates": null,
+      "records_examined": 431,
+      "records_presented": null,
+      "analysis_ms": null,
+      "bundle_ms": null,
+      "reviews": [],
+      "evidence_requests": 0,
+      "model_contradicting_ids": [],
+      "correct": true,
+      "correct_component": true,
+      "false_diagnosis": false,
+      "proposal_matches_truth": true,
+      "cited_evidence_precision": 0.875,
+      "supporting_evidence_precision": 0.875,
+      "leaked_hidden": false
+    },
+    {
+      "scenario": "application-latency-regression-01",
+      "repeat": 0,
+      "investigator": "graph-v2",
+      "outcome": "failed",
+      "root_cause": null,
+      "abstention_reason": null,
+      "failure_reason": "validation_rejected",
+      "confidence": null,
+      "confidence_basis": null,
+      "validated_evidence": 0,
+      "contradicting_evidence": 0,
+      "validation_rejections": [
+        "missing_category_signal"
+      ],
+      "proposal": {
+        "category": "application_latency_regression",
+        "component_id": "inventory-service"
+      },
+      "proposed_claims": 20,
+      "construction_rejections": [],
+      "cited_evidence_ids": [
+        "INC-1D23BF-HC-0003",
+        "INC-1D23BF-HC-0004",
+        "INC-1D23BF-HC-0005",
+        "INC-1D23BF-HC-0006",
+        "INC-1D23BF-HC-0020",
+        "INC-1D23BF-HC-0021",
+        "INC-1D23BF-HC-0022",
+        "INC-1D23BF-HC-0023",
+        "INC-1D23BF-HC-0037",
+        "INC-1D23BF-HC-0038",
+        "INC-1D23BF-HC-0039",
+        "INC-1D23BF-HC-0040",
+        "INC-1D23BF-HC-0054",
+        "INC-1D23BF-HC-0055",
+        "INC-1D23BF-HC-0056",
+        "INC-1D23BF-HC-0057",
+        "INC-1D23BF-HC-0360",
+        "INC-1D23BF-HC-0361",
+        "INC-1D23BF-HC-0362",
+        "INC-1D23BF-HC-0363"
+      ],
+      "supporting_evidence_ids": [],
+      "unparseable_final_answers": 0,
+      "tool_calls": 13,
+      "rejected_tool_requests": 0,
+      "rejected_tools": [],
+      "model_calls": 4,
+      "hypotheses": [
+        "application_latency_regression on inventory-service: disagree",
+        "application_latency_regression on inventory-service: agree",
+        "application_latency_regression on inventory-service: agree",
+        "application_latency_regression on inventory-service: agree"
+      ],
+      "prompt_tokens_last": 16729,
+      "completion_tokens_total": 5266,
+      "seconds": 165.96,
+      "model_seconds": 165.93,
+      "explanation": "graph-v2 (model qwen2.5:3b via ollama) failed (validation_rejected): the validator rejected the proposal (1 rejections: ['missing_category_signal']). No root cause is asserted; the rejected model proposal is kept in the trace. Model explanation (model-generated, not verified): diagnosis",
+      "candidates": [
+        {
+          "id": "C1",
+          "root_cause": {
+            "category": "redis_outage",
+            "component_id": "redis-cache"
+          },
+          "rules_decision": "abstention",
+          "facts": 3
+        },
+        {
+          "id": "C2",
+          "root_cause": {
+            "category": "application_latency_regression",
+            "component_id": "inventory-service"
+          },
+          "rules_decision": "diagnosis",
+          "facts": 8
+        }
+      ],
+      "records_examined": 450,
+      "records_presented": 11,
+      "analysis_ms": 3.811,
+      "bundle_ms": 0.217,
+      "reviews": [
+        {
+          "candidate": "C2",
+          "verdict": "disagree",
+          "next_step": "request_evidence",
+          "recommendation": "abstention",
+          "requested_tool": "get_service_health",
+          "relevant": 7,
+          "contradicting": [],
+          "missing": [
+            "component_health",
+            "downstream_load",
+            "caller_error_logs",
+            "caller_cache_metrics",
+            "caller_dependency_checks"
+          ],
+          "claims": 7,
+          "problems": [],
+          "reasoning": "diagnosis"
+        },
+        {
+          "candidate": "C2",
+          "verdict": "agree",
+          "next_step": "request_evidence",
+          "recommendation": "diagnosis",
+          "requested_tool": "analyse_error_patterns",
+          "relevant": 20,
+          "contradicting": [],
+          "missing": [
+            "component_health",
+            "downstream_load",
+            "caller_error_logs",
+            "caller_cache_metrics",
+            "caller_dependency_checks"
+          ],
+          "claims": 20,
+          "problems": [],
+          "reasoning": "diagnosis"
+        },
+        {
+          "candidate": "C2",
+          "verdict": "agree",
+          "next_step": "request_evidence",
+          "recommendation": "diagnosis",
+          "requested_tool": "get_service_metrics",
+          "relevant": 20,
+          "contradicting": [],
+          "missing": [
+            "component_health",
+            "downstream_load",
+            "caller_error_logs",
+            "caller_cache_metrics",
+            "caller_dependency_checks"
+          ],
+          "claims": 20,
+          "problems": [],
+          "reasoning": "diagnosis"
+        },
+        {
+          "candidate": "C2",
+          "verdict": "agree",
+          "next_step": "conclude",
+          "recommendation": "diagnosis",
+          "requested_tool": null,
+          "relevant": 20,
+          "contradicting": [],
+          "missing": [
+            "component_health",
+            "downstream_load",
+            "caller_error_logs",
+            "caller_cache_metrics",
+            "caller_dependency_checks"
+          ],
+          "claims": 20,
+          "problems": [],
+          "reasoning": "diagnosis"
+        }
+      ],
+      "evidence_requests": 3,
+      "model_contradicting_ids": [],
+      "correct": false,
+      "correct_component": false,
+      "false_diagnosis": false,
+      "proposal_matches_truth": true,
+      "cited_evidence_precision": 0.0,
+      "supporting_evidence_precision": null,
+      "leaked_hidden": false
+    },
+    {
+      "scenario": "database-connection-exhaustion-01",
+      "repeat": 0,
+      "investigator": "graph-v2",
+      "outcome": "abstained",
+      "root_cause": null,
+      "abstention_reason": "insufficient_evidence",
+      "failure_reason": null,
+      "confidence": null,
+      "confidence_basis": null,
+      "validated_evidence": 0,
+      "contradicting_evidence": 12,
+      "validation_rejections": [],
+      "proposal": null,
+      "proposed_claims": 0,
+      "construction_rejections": [],
+      "cited_evidence_ids": [],
+      "supporting_evidence_ids": [],
+      "unparseable_final_answers": 0,
+      "tool_calls": 27,
+      "rejected_tool_requests": 1,
+      "rejected_tools": [
+        "get_service_metrics"
+      ],
+      "model_calls": 4,
+      "hypotheses": [
+        "database_connection_exhaustion on database: disagree",
+        "database_connection_exhaustion on database: disagree",
+        "database_connection_exhaustion on database: disagree",
+        "database_connection_exhaustion on database: disagree"
+      ],
+      "prompt_tokens_last": 18092,
+      "completion_tokens_total": 6699,
+      "seconds": 211.59,
+      "model_seconds": 211.55,
+      "explanation": "graph-v2 (model qwen2.5:3b via ollama) abstained: the model reviewed C2 (disagree) and abstained (insufficient_evidence); its verdict (disagree) and recommendation (diagnosis) disagree, so it is treated as an abstention. No root cause is asserted. Model explanation (model-generated, not verified): diagnosis",
+      "candidates": [
+        {
+          "id": "C1",
+          "root_cause": {
+            "category": "redis_outage",
+            "component_id": "redis-cache"
+          },
+          "rules_decision": "abstention",
+          "facts": 3
+        },
+        {
+          "id": "C2",
+          "root_cause": {
+            "category": "database_connection_exhaustion",
+            "component_id": "database"
+          },
+          "rules_decision": "diagnosis",
+          "facts": 20
+        },
+        {
+          "id": "C3",
+          "root_cause": {
+            "category": "application_latency_regression",
+            "component_id": "inventory-service"
+          },
+          "rules_decision": "abstention",
+          "facts": 8
+        },
+        {
+          "id": "C4",
+          "root_cause": {
+            "category": "payment_service_failure",
+            "component_id": "payment-service"
+          },
+          "rules_decision": "abstention",
+          "facts": 13
+        }
+      ],
+      "records_examined": 699,
+      "records_presented": 41,
+      "analysis_ms": 9.319,
+      "bundle_ms": 0.45,
+      "reviews": [
+        {
+          "candidate": "C2",
+          "verdict": "disagree",
+          "next_step": "request_evidence",
+          "recommendation": "diagnosis",
+          "requested_tool": "get_service_metrics",
+          "relevant": 17,
+          "contradicting": [
+            "INC-4C4B7E-HC-0070",
+            "INC-4C4B7E-HC-0073",
+            "INC-4C4B7E-HC-0077",
+            "INC-4C4B7E-HC-0078",
+            "INC-4C4B7E-HC-0087",
+            "INC-4C4B7E-HC-0090",
+            "INC-4C4B7E-HC-0094",
+            "INC-4C4B7E-HC-0095",
+            "INC-4C4B7E-HC-0107",
+            "INC-4C4B7E-HC-0111",
+            "INC-4C4B7E-LOG-0011",
+            "INC-4C4B7E-LOG-0015",
+            "INC-4C4B7E-LOG-0018",
+            "INC-4C4B7E-LOG-0019",
+            "INC-4C4B7E-LOG-0021",
+            "INC-4C4B7E-LOG-0023",
+            "INC-4C4B7E-MET-0017"
+          ],
+          "missing": [
+            "component_health",
+            "caller_dependency_checks",
+            "caller_error_logs",
+            "caller_cache_metrics",
+            "downstream_load"
+          ],
+          "claims": 20,
+          "problems": [],
+          "reasoning": "diagnosis"
+        },
+        {
+          "candidate": "C2",
+          "verdict": "disagree",
+          "next_step": "request_evidence",
+          "recommendation": "diagnosis",
+          "requested_tool": "get_service_metrics",
+          "relevant": 11,
+          "contradicting": [
+            "INC-4C4B7E-MET-0001",
+            "INC-4C4B7E-MET-0005",
+            "INC-4C4B7E-MET-0009",
+            "INC-4C4B7E-MET-0013",
+            "INC-4C4B7E-MET-0021",
+            "INC-4C4B7E-MET-0077",
+            "INC-4C4B7E-MET-0081",
+            "INC-4C4B7E-MET-0085",
+            "INC-4C4B7E-MET-0089",
+            "INC-4C4B7E-MET-0093",
+            "INC-4C4B7E-MET-0097"
+          ],
+          "missing": [
+            "component_health",
+            "caller_dependency_checks",
+            "caller_error_logs",
+            "caller_cache_metrics",
+            "downstream_load"
+          ],
+          "claims": 20,
+          "problems": [],
+          "reasoning": "diagnosis"
+        },
+        {
+          "candidate": "C2",
+          "verdict": "disagree",
+          "next_step": "request_evidence",
+          "recommendation": "diagnosis",
+          "requested_tool": "get_service_metrics",
+          "relevant": 12,
+          "contradicting": [
+            "INC-4C4B7E-MET-0002",
+            "INC-4C4B7E-MET-0006",
+            "INC-4C4B7E-MET-0010",
+            "INC-4C4B7E-MET-0014",
+            "INC-4C4B7E-MET-0018",
+            "INC-4C4B7E-MET-0022",
+            "INC-4C4B7E-MET-0078",
+            "INC-4C4B7E-MET-0082",
+            "INC-4C4B7E-MET-0086",
+            "INC-4C4B7E-MET-0090",
+            "INC-4C4B7E-MET-0094",
+            "INC-4C4B7E-MET-0098"
+          ],
+          "missing": [
+            "component_health",
+            "caller_dependency_checks",
+            "caller_error_logs",
+            "caller_cache_metrics",
+            "downstream_load"
+          ],
+          "claims": 20,
+          "problems": [],
+          "reasoning": "diagnosis"
+        },
+        {
+          "candidate": "C2",
+          "verdict": "disagree",
+          "next_step": "conclude",
+          "recommendation": "diagnosis",
+          "requested_tool": null,
+          "relevant": 12,
+          "contradicting": [
+            "INC-4C4B7E-MET-0002",
+            "INC-4C4B7E-MET-0006",
+            "INC-4C4B7E-MET-0010",
+            "INC-4C4B7E-MET-0014",
+            "INC-4C4B7E-MET-0018",
+            "INC-4C4B7E-MET-0022",
+            "INC-4C4B7E-MET-0078",
+            "INC-4C4B7E-MET-0082",
+            "INC-4C4B7E-MET-0086",
+            "INC-4C4B7E-MET-0090",
+            "INC-4C4B7E-MET-0094",
+            "INC-4C4B7E-MET-0098"
+          ],
+          "missing": [
+            "component_health",
+            "caller_dependency_checks",
+            "caller_error_logs",
+            "caller_cache_metrics",
+            "downstream_load"
+          ],
+          "claims": 20,
+          "problems": [],
+          "reasoning": "diagnosis"
+        }
+      ],
+      "evidence_requests": 3,
+      "model_contradicting_ids": [
+        "INC-4C4B7E-HC-0070",
+        "INC-4C4B7E-HC-0073",
+        "INC-4C4B7E-HC-0077",
+        "INC-4C4B7E-HC-0078",
+        "INC-4C4B7E-HC-0087",
+        "INC-4C4B7E-HC-0090",
+        "INC-4C4B7E-HC-0094",
+        "INC-4C4B7E-HC-0095",
+        "INC-4C4B7E-HC-0107",
+        "INC-4C4B7E-HC-0111",
+        "INC-4C4B7E-LOG-0011",
+        "INC-4C4B7E-LOG-0015",
+        "INC-4C4B7E-LOG-0018",
+        "INC-4C4B7E-LOG-0019",
+        "INC-4C4B7E-LOG-0021",
+        "INC-4C4B7E-LOG-0023",
+        "INC-4C4B7E-MET-0001",
+        "INC-4C4B7E-MET-0002",
+        "INC-4C4B7E-MET-0005",
+        "INC-4C4B7E-MET-0006",
+        "INC-4C4B7E-MET-0009",
+        "INC-4C4B7E-MET-0010",
+        "INC-4C4B7E-MET-0013",
+        "INC-4C4B7E-MET-0014",
+        "INC-4C4B7E-MET-0017",
+        "INC-4C4B7E-MET-0018",
+        "INC-4C4B7E-MET-0021",
+        "INC-4C4B7E-MET-0022",
+        "INC-4C4B7E-MET-0077",
+        "INC-4C4B7E-MET-0078",
+        "INC-4C4B7E-MET-0081",
+        "INC-4C4B7E-MET-0082",
+        "INC-4C4B7E-MET-0085",
+        "INC-4C4B7E-MET-0086",
+        "INC-4C4B7E-MET-0089",
+        "INC-4C4B7E-MET-0090",
+        "INC-4C4B7E-MET-0093",
+        "INC-4C4B7E-MET-0094",
+        "INC-4C4B7E-MET-0097",
+        "INC-4C4B7E-MET-0098"
+      ],
+      "correct": false,
+      "correct_component": false,
+      "false_diagnosis": false,
+      "proposal_matches_truth": false,
+      "cited_evidence_precision": null,
+      "supporting_evidence_precision": null,
+      "leaked_hidden": false
+    },
+    {
+      "scenario": "payment-service-failure-01",
+      "repeat": 0,
+      "investigator": "graph-v2",
+      "outcome": "failed",
+      "root_cause": null,
+      "abstention_reason": null,
+      "failure_reason": "validation_rejected",
+      "confidence": null,
+      "confidence_basis": null,
+      "validated_evidence": 0,
+      "contradicting_evidence": 3,
+      "validation_rejections": [
+        "missing_category_signal",
+        "missing_dependency_health_evidence"
+      ],
+      "proposal": {
+        "category": "payment_service_failure",
+        "component_id": "payment-service"
+      },
+      "proposed_claims": 11,
+      "construction_rejections": [],
+      "cited_evidence_ids": [
+        "INC-012104-MET-0004",
+        "INC-012104-MET-0008",
+        "INC-012104-MET-0012",
+        "INC-012104-MET-0016",
+        "INC-012104-MET-0020",
+        "INC-012104-MET-0080",
+        "INC-012104-MET-0084",
+        "INC-012104-MET-0088",
+        "INC-012104-MET-0092",
+        "INC-012104-MET-0096",
+        "INC-012104-MET-0100"
+      ],
+      "supporting_evidence_ids": [],
+      "unparseable_final_answers": 0,
+      "tool_calls": 16,
+      "rejected_tool_requests": 0,
+      "rejected_tools": [],
+      "model_calls": 4,
+      "hypotheses": [
+        "payment_service_failure on payment-service: disagree",
+        "payment_service_failure on payment-service: disagree",
+        "payment_service_failure on payment-service: disagree",
+        "payment_service_failure on payment-service: agree"
+      ],
+      "prompt_tokens_last": 14525,
+      "completion_tokens_total": 4629,
+      "seconds": 140.75,
+      "model_seconds": 140.68,
+      "explanation": "graph-v2 (model qwen2.5:3b via ollama) failed (validation_rejected): the validator rejected the proposal (2 rejections: ['missing_category_signal', 'missing_dependency_health_evidence']). No root cause is asserted; the rejected model proposal is kept in the trace. Model explanation (model-generated, not verified): The new dependency checks show that the database service remains healthy and ready throughout the observed period. The error rate has increased from 0.001 to 0.6004, which is a significant increase. The error logs and dependency checks are observed, but the component health and downstream load signals are still missing. The anchoring of the payment service's health checks is a strong signal, but the component health and downstream load signals are missing.",
+      "candidates": [
+        {
+          "id": "C1",
+          "root_cause": {
+            "category": "redis_outage",
+            "component_id": "redis-cache"
+          },
+          "rules_decision": "abstention",
+          "facts": 3
+        },
+        {
+          "id": "C2",
+          "root_cause": {
+            "category": "payment_service_failure",
+            "component_id": "payment-service"
+          },
+          "rules_decision": "diagnosis",
+          "facts": 11
+        }
+      ],
+      "records_examined": 456,
+      "records_presented": 15,
+      "analysis_ms": 40.014,
+      "bundle_ms": 0.175,
+      "reviews": [
+        {
+          "candidate": "C2",
+          "verdict": "disagree",
+          "next_step": "request_evidence",
+          "recommendation": "abstention",
+          "requested_tool": "get_service_health",
+          "relevant": 11,
+          "contradicting": [
+            "INC-012104-HC-0016",
+            "INC-012104-HC-0033",
+            "INC-012104-HC-0050"
+          ],
+          "missing": [
+            "component_health",
+            "downstream_load"
+          ],
+          "claims": 4,
+          "problems": [],
+          "reasoning": "C2 is the only candidate with a diagnosis verdict. I will review the supporting and contradicting facts for C2 and check for any missing signals or contradictions."
+        },
+        {
+          "candidate": "C2",
+          "verdict": "disagree",
+          "next_step": "request_evidence",
+          "recommendation": "diagnosis",
+          "requested_tool": "get_service_metrics",
+          "relevant": 20,
+          "contradicting": [
+            "INC-012104-HC-0016",
+            "INC-012104-HC-0033",
+            "INC-012104-HC-0050"
+          ],
+          "missing": [
+            "component_health",
+            "downstream_load"
+          ],
+          "claims": 20,
+          "problems": [],
+          "reasoning": "The new observations show that the payment service remains healthy throughout the observed period. However, the lack of observed unhealthy status changes and the absence of component health signals are still missing. The error logs and dependency checks are observed, but the component health and downstream load signals are still missing. The anchoring of the payment service's health checks is a strong signal, but the component health and downstream load signals are missing."
+        },
+        {
+          "candidate": "C2",
+          "verdict": "disagree",
+          "next_step": "request_evidence",
+          "recommendation": "diagnosis",
+          "requested_tool": "inspect_dependencies",
+          "relevant": 11,
+          "contradicting": [
+            "INC-012104-HC-0016",
+            "INC-012104-HC-0033",
+            "INC-012104-HC-0050"
+          ],
+          "missing": [
+            "component_health",
+            "downstream_load"
+          ],
+          "claims": 11,
+          "problems": [],
+          "reasoning": "The new metric observations show that the request rate remains consistently at 36.0 requests per second throughout the observed period. The error rate has increased from 0.001 to 0.6004, which is a significant increase. The error logs and dependency checks are observed, but the component health and downstream load signals are still missing. The anchoring of the payment service's health checks is a strong signal, but the component health and downstream load signals are missing."
+        },
+        {
+          "candidate": "C2",
+          "verdict": "agree",
+          "next_step": "conclude",
+          "recommendation": "diagnosis",
+          "requested_tool": null,
+          "relevant": 15,
+          "contradicting": [
+            "INC-012104-HC-0016",
+            "INC-012104-HC-0033",
+            "INC-012104-HC-0050"
+          ],
+          "missing": [
+            "component_health",
+            "downstream_load"
+          ],
+          "claims": 11,
+          "problems": [],
+          "reasoning": "The new dependency checks show that the database service remains healthy and ready throughout the observed period. The error rate has increased from 0.001 to 0.6004, which is a significant increase. The error logs and dependency checks are observed, but the component health and downstream load signals are still missing. The anchoring of the payment service's health checks is a strong signal, but the component health and downstream load signals are missing."
+        }
+      ],
+      "evidence_requests": 3,
+      "model_contradicting_ids": [
+        "INC-012104-HC-0016",
+        "INC-012104-HC-0033",
+        "INC-012104-HC-0050"
+      ],
+      "correct": false,
+      "correct_component": false,
+      "false_diagnosis": false,
+      "proposal_matches_truth": true,
+      "cited_evidence_precision": 0.5455,
+      "supporting_evidence_precision": null,
+      "leaked_hidden": false
+    },
+    {
+      "scenario": "redis-outage-protected-fallback-01",
+      "repeat": 0,
+      "investigator": "graph-v2",
+      "outcome": "abstained",
+      "root_cause": null,
+      "abstention_reason": "insufficient_evidence",
+      "failure_reason": null,
+      "confidence": null,
+      "confidence_basis": null,
+      "validated_evidence": 0,
+      "contradicting_evidence": 0,
+      "validation_rejections": [],
+      "proposal": null,
+      "proposed_claims": 0,
+      "construction_rejections": [],
+      "cited_evidence_ids": [],
+      "supporting_evidence_ids": [],
+      "unparseable_final_answers": 0,
+      "tool_calls": 15,
+      "rejected_tool_requests": 3,
+      "rejected_tools": [
+        "get_service_metrics",
+        "get_service_metrics",
+        "get_service_logs"
+      ],
+      "model_calls": 5,
+      "hypotheses": [
+        "redis_outage on redis-cache: insufficient",
+        "redis_outage on redis-cache: insufficient",
+        "redis_outage on redis-cache: insufficient",
+        "redis_outage on redis-cache: insufficient"
+      ],
+      "prompt_tokens_last": 10228,
+      "completion_tokens_total": 6086,
+      "seconds": 151.93,
+      "model_seconds": 151.89,
+      "explanation": "graph-v2 (model qwen2.5:3b via ollama) abstained: the model reviewed C1 (insufficient) and abstained (insufficient_evidence); its verdict (insufficient) and recommendation (diagnosis) disagree, so it is treated as an abstention. No root cause is asserted. Model explanation (model-generated, not verified): redis_outage on redis-cache",
+      "candidates": [
+        {
+          "id": "C1",
+          "root_cause": {
+            "category": "redis_outage",
+            "component_id": "redis-cache"
+          },
+          "rules_decision": "diagnosis",
+          "facts": 23
+        }
+      ],
+      "records_examined": 431,
+      "records_presented": 24,
+      "analysis_ms": 4.444,
+      "bundle_ms": 0.178,
+      "reviews": [
+        {
+          "candidate": "C1",
+          "verdict": "insufficient",
+          "next_step": "request_evidence",
+          "recommendation": "diagnosis",
+          "requested_tool": "get_service_metrics",
+          "relevant": 20,
+          "contradicting": [],
+          "missing": [
+            "component_health",
+            "caller_dependency_checks",
+            "caller_error_logs",
+            "caller_cache_metrics",
+            "downstream_load"
+          ],
+          "claims": 18,
+          "problems": [],
+          "reasoning": "redis_outage on redis-cache"
+        },
+        {
+          "candidate": "C1",
+          "verdict": "insufficient",
+          "next_step": "request_evidence",
+          "recommendation": "diagnosis",
+          "requested_tool": "get_service_metrics",
+          "relevant": 11,
+          "contradicting": [],
+          "missing": [
+            "component_health",
+            "caller_dependency_checks",
+            "caller_error_logs",
+            "caller_cache_metrics",
+            "downstream_load"
+          ],
+          "claims": 18,
+          "problems": [
+            "relevant_evidence_ids: 'INC-AB44B24-HC-0152' is not a record of this incident"
+          ],
+          "reasoning": "redis_outage on redis-cache"
+        },
+        {
+          "candidate": "C1",
+          "verdict": "insufficient",
+          "next_step": "request_evidence",
+          "recommendation": "diagnosis",
+          "requested_tool": "get_service_metrics",
+          "relevant": 10,
+          "contradicting": [],
+          "missing": [
+            "component_health",
+            "caller_dependency_checks",
+            "caller_error_logs",
+            "caller_cache_metrics",
+            "downstream_load"
+          ],
+          "claims": 16,
+          "problems": [],
+          "reasoning": "redis_outage on redis-cache"
+        },
+        {
+          "candidate": "C1",
+          "verdict": "insufficient",
+          "next_step": "request_evidence",
+          "recommendation": "diagnosis",
+          "requested_tool": "get_service_logs",
+          "relevant": 10,
+          "contradicting": [],
+          "missing": [
+            "component_health",
+            "caller_dependency_checks",
+            "caller_error_logs",
+            "caller_cache_metrics",
+            "downstream_load"
+          ],
+          "claims": 16,
+          "problems": [],
+          "reasoning": "redis_outage on redis-cache"
+        },
+        {
+          "candidate": "C1",
+          "verdict": "insufficient",
+          "next_step": "conclude",
+          "recommendation": "diagnosis",
+          "requested_tool": null,
+          "relevant": 10,
+          "contradicting": [],
+          "missing": [
+            "component_health",
+            "caller_dependency_checks",
+            "caller_error_logs",
+            "caller_cache_metrics",
+            "downstream_load"
+          ],
+          "claims": 16,
+          "problems": [],
+          "reasoning": "redis_outage on redis-cache"
+        }
+      ],
+      "evidence_requests": 4,
+      "model_contradicting_ids": [],
+      "correct": false,
+      "correct_component": false,
+      "false_diagnosis": false,
+      "proposal_matches_truth": false,
+      "cited_evidence_precision": null,
+      "supporting_evidence_precision": null,
+      "leaked_hidden": false
+    },
+    {
+      "scenario": "application-latency-regression-01",
+      "repeat": 1,
+      "investigator": "graph-v2",
+      "outcome": "failed",
+      "root_cause": null,
+      "abstention_reason": null,
+      "failure_reason": "validation_rejected",
+      "confidence": null,
+      "confidence_basis": null,
+      "validated_evidence": 0,
+      "contradicting_evidence": 0,
+      "validation_rejections": [
+        "missing_category_signal"
+      ],
+      "proposal": {
+        "category": "application_latency_regression",
+        "component_id": "inventory-service"
+      },
+      "proposed_claims": 20,
+      "construction_rejections": [],
+      "cited_evidence_ids": [
+        "INC-1D23BF-HC-0003",
+        "INC-1D23BF-HC-0004",
+        "INC-1D23BF-HC-0005",
+        "INC-1D23BF-HC-0006",
+        "INC-1D23BF-HC-0020",
+        "INC-1D23BF-HC-0021",
+        "INC-1D23BF-HC-0022",
+        "INC-1D23BF-HC-0023",
+        "INC-1D23BF-HC-0037",
+        "INC-1D23BF-HC-0038",
+        "INC-1D23BF-HC-0039",
+        "INC-1D23BF-HC-0040",
+        "INC-1D23BF-HC-0054",
+        "INC-1D23BF-HC-0055",
+        "INC-1D23BF-HC-0056",
+        "INC-1D23BF-HC-0057",
+        "INC-1D23BF-HC-0360",
+        "INC-1D23BF-HC-0361",
+        "INC-1D23BF-HC-0362",
+        "INC-1D23BF-HC-0363"
+      ],
+      "supporting_evidence_ids": [],
+      "unparseable_final_answers": 0,
+      "tool_calls": 13,
+      "rejected_tool_requests": 0,
+      "rejected_tools": [],
+      "model_calls": 4,
+      "hypotheses": [
+        "application_latency_regression on inventory-service: disagree",
+        "application_latency_regression on inventory-service: agree",
+        "application_latency_regression on inventory-service: agree",
+        "application_latency_regression on inventory-service: agree"
+      ],
+      "prompt_tokens_last": 16729,
+      "completion_tokens_total": 5266,
+      "seconds": 168.92,
+      "model_seconds": 168.88,
+      "explanation": "graph-v2 (model qwen2.5:3b via ollama) failed (validation_rejected): the validator rejected the proposal (1 rejections: ['missing_category_signal']). No root cause is asserted; the rejected model proposal is kept in the trace. Model explanation (model-generated, not verified): diagnosis",
+      "candidates": [
+        {
+          "id": "C1",
+          "root_cause": {
+            "category": "redis_outage",
+            "component_id": "redis-cache"
+          },
+          "rules_decision": "abstention",
+          "facts": 3
+        },
+        {
+          "id": "C2",
+          "root_cause": {
+            "category": "application_latency_regression",
+            "component_id": "inventory-service"
+          },
+          "rules_decision": "diagnosis",
+          "facts": 8
+        }
+      ],
+      "records_examined": 450,
+      "records_presented": 11,
+      "analysis_ms": 4.479,
+      "bundle_ms": 0.2,
+      "reviews": [
+        {
+          "candidate": "C2",
+          "verdict": "disagree",
+          "next_step": "request_evidence",
+          "recommendation": "abstention",
+          "requested_tool": "get_service_health",
+          "relevant": 7,
+          "contradicting": [],
+          "missing": [
+            "component_health",
+            "downstream_load",
+            "caller_error_logs",
+            "caller_cache_metrics",
+            "caller_dependency_checks"
+          ],
+          "claims": 7,
+          "problems": [],
+          "reasoning": "diagnosis"
+        },
+        {
+          "candidate": "C2",
+          "verdict": "agree",
+          "next_step": "request_evidence",
+          "recommendation": "diagnosis",
+          "requested_tool": "analyse_error_patterns",
+          "relevant": 20,
+          "contradicting": [],
+          "missing": [
+            "component_health",
+            "downstream_load",
+            "caller_error_logs",
+            "caller_cache_metrics",
+            "caller_dependency_checks"
+          ],
+          "claims": 20,
+          "problems": [],
+          "reasoning": "diagnosis"
+        },
+        {
+          "candidate": "C2",
+          "verdict": "agree",
+          "next_step": "request_evidence",
+          "recommendation": "diagnosis",
+          "requested_tool": "get_service_metrics",
+          "relevant": 20,
+          "contradicting": [],
+          "missing": [
+            "component_health",
+            "downstream_load",
+            "caller_error_logs",
+            "caller_cache_metrics",
+            "caller_dependency_checks"
+          ],
+          "claims": 20,
+          "problems": [],
+          "reasoning": "diagnosis"
+        },
+        {
+          "candidate": "C2",
+          "verdict": "agree",
+          "next_step": "conclude",
+          "recommendation": "diagnosis",
+          "requested_tool": null,
+          "relevant": 20,
+          "contradicting": [],
+          "missing": [
+            "component_health",
+            "downstream_load",
+            "caller_error_logs",
+            "caller_cache_metrics",
+            "caller_dependency_checks"
+          ],
+          "claims": 20,
+          "problems": [],
+          "reasoning": "diagnosis"
+        }
+      ],
+      "evidence_requests": 3,
+      "model_contradicting_ids": [],
+      "correct": false,
+      "correct_component": false,
+      "false_diagnosis": false,
+      "proposal_matches_truth": true,
+      "cited_evidence_precision": 0.0,
+      "supporting_evidence_precision": null,
+      "leaked_hidden": false
+    },
+    {
+      "scenario": "database-connection-exhaustion-01",
+      "repeat": 1,
+      "investigator": "graph-v2",
+      "outcome": "abstained",
+      "root_cause": null,
+      "abstention_reason": "insufficient_evidence",
+      "failure_reason": null,
+      "confidence": null,
+      "confidence_basis": null,
+      "validated_evidence": 0,
+      "contradicting_evidence": 9,
+      "validation_rejections": [],
+      "proposal": null,
+      "proposed_claims": 0,
+      "construction_rejections": [],
+      "cited_evidence_ids": [],
+      "supporting_evidence_ids": [],
+      "unparseable_final_answers": 0,
+      "tool_calls": 27,
+      "rejected_tool_requests": 0,
+      "rejected_tools": [],
+      "model_calls": 4,
+      "hypotheses": [
+        "database_connection_exhaustion on database: disagree",
+        "database_connection_exhaustion on database: disagree",
+        "database_connection_exhaustion on database: disagree",
+        "database_connection_exhaustion on database: disagree"
+      ],
+      "prompt_tokens_last": 20900,
+      "completion_tokens_total": 6450,
+      "seconds": 208.5,
+      "model_seconds": 208.46,
+      "explanation": "graph-v2 (model qwen2.5:3b via ollama) abstained: the model reviewed C2 (disagree) and abstained (insufficient_evidence). No root cause is asserted. Model explanation (model-generated, not verified): diagnosis",
+      "candidates": [
+        {
+          "id": "C1",
+          "root_cause": {
+            "category": "redis_outage",
+            "component_id": "redis-cache"
+          },
+          "rules_decision": "abstention",
+          "facts": 3
+        },
+        {
+          "id": "C2",
+          "root_cause": {
+            "category": "database_connection_exhaustion",
+            "component_id": "database"
+          },
+          "rules_decision": "diagnosis",
+          "facts": 20
+        },
+        {
+          "id": "C3",
+          "root_cause": {
+            "category": "application_latency_regression",
+            "component_id": "inventory-service"
+          },
+          "rules_decision": "abstention",
+          "facts": 8
+        },
+        {
+          "id": "C4",
+          "root_cause": {
+            "category": "payment_service_failure",
+            "component_id": "payment-service"
+          },
+          "rules_decision": "abstention",
+          "facts": 13
+        }
+      ],
+      "records_examined": 699,
+      "records_presented": 41,
+      "analysis_ms": 9.143,
+      "bundle_ms": 0.428,
+      "reviews": [
+        {
+          "candidate": "C2",
+          "verdict": "disagree",
+          "next_step": "request_evidence",
+          "recommendation": "abstention",
+          "requested_tool": "get_service_metrics",
+          "relevant": 17,
+          "contradicting": [
+            "INC-4C4B7E-HC-0070",
+            "INC-4C4B7E-HC-0073",
+            "INC-4C4B7E-HC-0077",
+            "INC-4C4B7E-HC-0078",
+            "INC-4C4B7E-HC-0087",
+            "INC-4C4B7E-HC-0090",
+            "INC-4C4B7E-HC-0094",
+            "INC-4C4B7E-HC-0095",
+            "INC-4C4B7E-HC-0107",
+            "INC-4C4B7E-HC-0111",
+            "INC-4C4B7E-LOG-0011",
+            "INC-4C4B7E-LOG-0015",
+            "INC-4C4B7E-LOG-0018",
+            "INC-4C4B7E-LOG-0019",
+            "INC-4C4B7E-LOG-0021",
+            "INC-4C4B7E-LOG-0023",
+            "INC-4C4B7E-MET-0017"
+          ],
+          "missing": [
+            "component_health",
+            "caller_dependency_checks",
+            "caller_error_logs",
+            "caller_cache_metrics",
+            "downstream_load"
+          ],
+          "claims": 20,
+          "problems": [],
+          "reasoning": "diagnosis"
+        },
+        {
+          "candidate": "C2",
+          "verdict": "disagree",
+          "next_step": "request_evidence",
+          "recommendation": "abstention",
+          "requested_tool": "get_service_health",
+          "relevant": 11,
+          "contradicting": [
+            "INC-4C4B7E-MET-0001",
+            "INC-4C4B7E-MET-0005",
+            "INC-4C4B7E-MET-0009",
+            "INC-4C4B7E-MET-0013",
+            "INC-4C4B7E-MET-0021",
+            "INC-4C4B7E-MET-0077",
+            "INC-4C4B7E-MET-0081",
+            "INC-4C4B7E-MET-0085",
+            "INC-4C4B7E-MET-0089",
+            "INC-4C4B7E-MET-0093",
+            "INC-4C4B7E-MET-0097"
+          ],
+          "missing": [
+            "component_health",
+            "caller_dependency_checks",
+            "caller_error_logs",
+            "caller_cache_metrics",
+            "downstream_load"
+          ],
+          "claims": 11,
+          "problems": [],
+          "reasoning": "diagnosis"
+        },
+        {
+          "candidate": "C2",
+          "verdict": "disagree",
+          "next_step": "request_evidence",
+          "recommendation": "abstention",
+          "requested_tool": "query_service_logs",
+          "relevant": 20,
+          "contradicting": [
+            "INC-4C4B7E-HC-0070",
+            "INC-4C4B7E-HC-0087",
+            "INC-4C4B7E-HC-0090",
+            "INC-4C4B7E-HC-0094",
+            "INC-4C4B7E-HC-0107",
+            "INC-4C4B7E-HC-0111",
+            "INC-4C4B7E-HC-0112",
+            "INC-4C4B7E-HC-0113",
+            "INC-4C4B7E-HC-0117"
+          ],
+          "missing": [
+            "component_health",
+            "caller_dependency_checks",
+            "caller_error_logs",
+            "caller_cache_metrics",
+            "downstream_load"
+          ],
+          "claims": 20,
+          "problems": [],
+          "reasoning": "diagnosis"
+        },
+        {
+          "candidate": "C2",
+          "verdict": "disagree",
+          "next_step": "conclude",
+          "recommendation": "abstention",
+          "requested_tool": null,
+          "relevant": 20,
+          "contradicting": [
+            "INC-4C4B7E-HC-0070",
+            "INC-4C4B7E-HC-0087",
+            "INC-4C4B7E-HC-0090",
+            "INC-4C4B7E-HC-0094",
+            "INC-4C4B7E-HC-0107",
+            "INC-4C4B7E-HC-0111",
+            "INC-4C4B7E-HC-0112",
+            "INC-4C4B7E-HC-0113",
+            "INC-4C4B7E-HC-0117"
+          ],
+          "missing": [
+            "component_health",
+            "caller_dependency_checks",
+            "caller_error_logs",
+            "caller_cache_metrics",
+            "downstream_load"
+          ],
+          "claims": 20,
+          "problems": [],
+          "reasoning": "diagnosis"
+        }
+      ],
+      "evidence_requests": 3,
+      "model_contradicting_ids": [
+        "INC-4C4B7E-HC-0070",
+        "INC-4C4B7E-HC-0073",
+        "INC-4C4B7E-HC-0077",
+        "INC-4C4B7E-HC-0078",
+        "INC-4C4B7E-HC-0087",
+        "INC-4C4B7E-HC-0090",
+        "INC-4C4B7E-HC-0094",
+        "INC-4C4B7E-HC-0095",
+        "INC-4C4B7E-HC-0107",
+        "INC-4C4B7E-HC-0111",
+        "INC-4C4B7E-HC-0112",
+        "INC-4C4B7E-HC-0113",
+        "INC-4C4B7E-HC-0117",
+        "INC-4C4B7E-LOG-0011",
+        "INC-4C4B7E-LOG-0015",
+        "INC-4C4B7E-LOG-0018",
+        "INC-4C4B7E-LOG-0019",
+        "INC-4C4B7E-LOG-0021",
+        "INC-4C4B7E-LOG-0023",
+        "INC-4C4B7E-MET-0001",
+        "INC-4C4B7E-MET-0005",
+        "INC-4C4B7E-MET-0009",
+        "INC-4C4B7E-MET-0013",
+        "INC-4C4B7E-MET-0017",
+        "INC-4C4B7E-MET-0021",
+        "INC-4C4B7E-MET-0077",
+        "INC-4C4B7E-MET-0081",
+        "INC-4C4B7E-MET-0085",
+        "INC-4C4B7E-MET-0089",
+        "INC-4C4B7E-MET-0093",
+        "INC-4C4B7E-MET-0097"
+      ],
+      "correct": false,
+      "correct_component": false,
+      "false_diagnosis": false,
+      "proposal_matches_truth": false,
+      "cited_evidence_precision": null,
+      "supporting_evidence_precision": null,
+      "leaked_hidden": false
+    },
+    {
+      "scenario": "payment-service-failure-01",
+      "repeat": 1,
+      "investigator": "graph-v2",
+      "outcome": "failed",
+      "root_cause": null,
+      "abstention_reason": null,
+      "failure_reason": "validation_rejected",
+      "confidence": null,
+      "confidence_basis": null,
+      "validated_evidence": 0,
+      "contradicting_evidence": 3,
+      "validation_rejections": [
+        "missing_category_signal",
+        "missing_dependency_health_evidence"
+      ],
+      "proposal": {
+        "category": "payment_service_failure",
+        "component_id": "payment-service"
+      },
+      "proposed_claims": 11,
+      "construction_rejections": [],
+      "cited_evidence_ids": [
+        "INC-012104-MET-0004",
+        "INC-012104-MET-0008",
+        "INC-012104-MET-0012",
+        "INC-012104-MET-0016",
+        "INC-012104-MET-0020",
+        "INC-012104-MET-0080",
+        "INC-012104-MET-0084",
+        "INC-012104-MET-0088",
+        "INC-012104-MET-0092",
+        "INC-012104-MET-0096",
+        "INC-012104-MET-0100"
+      ],
+      "supporting_evidence_ids": [],
+      "unparseable_final_answers": 0,
+      "tool_calls": 16,
+      "rejected_tool_requests": 0,
+      "rejected_tools": [],
+      "model_calls": 4,
+      "hypotheses": [
+        "payment_service_failure on payment-service: disagree",
+        "payment_service_failure on payment-service: disagree",
+        "payment_service_failure on payment-service: disagree",
+        "payment_service_failure on payment-service: agree"
+      ],
+      "prompt_tokens_last": 14525,
+      "completion_tokens_total": 4629,
+      "seconds": 136.55,
+      "model_seconds": 136.51,
+      "explanation": "graph-v2 (model qwen2.5:3b via ollama) failed (validation_rejected): the validator rejected the proposal (2 rejections: ['missing_category_signal', 'missing_dependency_health_evidence']). No root cause is asserted; the rejected model proposal is kept in the trace. Model explanation (model-generated, not verified): The new dependency checks show that the database service remains healthy and ready throughout the observed period. The error rate has increased from 0.001 to 0.6004, which is a significant increase. The error logs and dependency checks are observed, but the component health and downstream load signals are still missing. The anchoring of the payment service's health checks is a strong signal, but the component health and downstream load signals are missing.",
+      "candidates": [
+        {
+          "id": "C1",
+          "root_cause": {
+            "category": "redis_outage",
+            "component_id": "redis-cache"
+          },
+          "rules_decision": "abstention",
+          "facts": 3
+        },
+        {
+          "id": "C2",
+          "root_cause": {
+            "category": "payment_service_failure",
+            "component_id": "payment-service"
+          },
+          "rules_decision": "diagnosis",
+          "facts": 11
+        }
+      ],
+      "records_examined": 456,
+      "records_presented": 15,
+      "analysis_ms": 5.731,
+      "bundle_ms": 0.184,
+      "reviews": [
+        {
+          "candidate": "C2",
+          "verdict": "disagree",
+          "next_step": "request_evidence",
+          "recommendation": "abstention",
+          "requested_tool": "get_service_health",
+          "relevant": 11,
+          "contradicting": [
+            "INC-012104-HC-0016",
+            "INC-012104-HC-0033",
+            "INC-012104-HC-0050"
+          ],
+          "missing": [
+            "component_health",
+            "downstream_load"
+          ],
+          "claims": 4,
+          "problems": [],
+          "reasoning": "C2 is the only candidate with a diagnosis verdict. I will review the supporting and contradicting facts for C2 and check for any missing signals or contradictions."
+        },
+        {
+          "candidate": "C2",
+          "verdict": "disagree",
+          "next_step": "request_evidence",
+          "recommendation": "diagnosis",
+          "requested_tool": "get_service_metrics",
+          "relevant": 20,
+          "contradicting": [
+            "INC-012104-HC-0016",
+            "INC-012104-HC-0033",
+            "INC-012104-HC-0050"
+          ],
+          "missing": [
+            "component_health",
+            "downstream_load"
+          ],
+          "claims": 20,
+          "problems": [],
+          "reasoning": "The new observations show that the payment service remains healthy throughout the observed period. However, the lack of observed unhealthy status changes and the absence of component health signals are still missing. The error logs and dependency checks are observed, but the component health and downstream load signals are still missing. The anchoring of the payment service's health checks is a strong signal, but the component health and downstream load signals are missing."
+        },
+        {
+          "candidate": "C2",
+          "verdict": "disagree",
+          "next_step": "request_evidence",
+          "recommendation": "diagnosis",
+          "requested_tool": "inspect_dependencies",
+          "relevant": 11,
+          "contradicting": [
+            "INC-012104-HC-0016",
+            "INC-012104-HC-0033",
+            "INC-012104-HC-0050"
+          ],
+          "missing": [
+            "component_health",
+            "downstream_load"
+          ],
+          "claims": 11,
+          "problems": [],
+          "reasoning": "The new metric observations show that the request rate remains consistently at 36.0 requests per second throughout the observed period. The error rate has increased from 0.001 to 0.6004, which is a significant increase. The error logs and dependency checks are observed, but the component health and downstream load signals are still missing. The anchoring of the payment service's health checks is a strong signal, but the component health and downstream load signals are missing."
+        },
+        {
+          "candidate": "C2",
+          "verdict": "agree",
+          "next_step": "conclude",
+          "recommendation": "diagnosis",
+          "requested_tool": null,
+          "relevant": 15,
+          "contradicting": [
+            "INC-012104-HC-0016",
+            "INC-012104-HC-0033",
+            "INC-012104-HC-0050"
+          ],
+          "missing": [
+            "component_health",
+            "downstream_load"
+          ],
+          "claims": 11,
+          "problems": [],
+          "reasoning": "The new dependency checks show that the database service remains healthy and ready throughout the observed period. The error rate has increased from 0.001 to 0.6004, which is a significant increase. The error logs and dependency checks are observed, but the component health and downstream load signals are still missing. The anchoring of the payment service's health checks is a strong signal, but the component health and downstream load signals are missing."
+        }
+      ],
+      "evidence_requests": 3,
+      "model_contradicting_ids": [
+        "INC-012104-HC-0016",
+        "INC-012104-HC-0033",
+        "INC-012104-HC-0050"
+      ],
+      "correct": false,
+      "correct_component": false,
+      "false_diagnosis": false,
+      "proposal_matches_truth": true,
+      "cited_evidence_precision": 0.5455,
+      "supporting_evidence_precision": null,
+      "leaked_hidden": false
+    },
+    {
+      "scenario": "redis-outage-protected-fallback-01",
+      "repeat": 1,
+      "investigator": "graph-v2",
+      "outcome": "abstained",
+      "root_cause": null,
+      "abstention_reason": "insufficient_evidence",
+      "failure_reason": null,
+      "confidence": null,
+      "confidence_basis": null,
+      "validated_evidence": 0,
+      "contradicting_evidence": 0,
+      "validation_rejections": [],
+      "proposal": null,
+      "proposed_claims": 0,
+      "construction_rejections": [],
+      "cited_evidence_ids": [],
+      "supporting_evidence_ids": [],
+      "unparseable_final_answers": 0,
+      "tool_calls": 15,
+      "rejected_tool_requests": 3,
+      "rejected_tools": [
+        "get_service_metrics",
+        "get_service_metrics",
+        "get_service_logs"
+      ],
+      "model_calls": 5,
+      "hypotheses": [
+        "redis_outage on redis-cache: insufficient",
+        "redis_outage on redis-cache: insufficient",
+        "redis_outage on redis-cache: insufficient",
+        "redis_outage on redis-cache: insufficient"
+      ],
+      "prompt_tokens_last": 10228,
+      "completion_tokens_total": 6086,
+      "seconds": 146.27,
+      "model_seconds": 146.23,
+      "explanation": "graph-v2 (model qwen2.5:3b via ollama) abstained: the model reviewed C1 (insufficient) and abstained (insufficient_evidence); its verdict (insufficient) and recommendation (diagnosis) disagree, so it is treated as an abstention. No root cause is asserted. Model explanation (model-generated, not verified): redis_outage on redis-cache",
+      "candidates": [
+        {
+          "id": "C1",
+          "root_cause": {
+            "category": "redis_outage",
+            "component_id": "redis-cache"
+          },
+          "rules_decision": "diagnosis",
+          "facts": 23
+        }
+      ],
+      "records_examined": 431,
+      "records_presented": 24,
+      "analysis_ms": 4.573,
+      "bundle_ms": 0.19,
+      "reviews": [
+        {
+          "candidate": "C1",
+          "verdict": "insufficient",
+          "next_step": "request_evidence",
+          "recommendation": "diagnosis",
+          "requested_tool": "get_service_metrics",
+          "relevant": 20,
+          "contradicting": [],
+          "missing": [
+            "component_health",
+            "caller_dependency_checks",
+            "caller_error_logs",
+            "caller_cache_metrics",
+            "downstream_load"
+          ],
+          "claims": 18,
+          "problems": [],
+          "reasoning": "redis_outage on redis-cache"
+        },
+        {
+          "candidate": "C1",
+          "verdict": "insufficient",
+          "next_step": "request_evidence",
+          "recommendation": "diagnosis",
+          "requested_tool": "get_service_metrics",
+          "relevant": 11,
+          "contradicting": [],
+          "missing": [
+            "component_health",
+            "caller_dependency_checks",
+            "caller_error_logs",
+            "caller_cache_metrics",
+            "downstream_load"
+          ],
+          "claims": 18,
+          "problems": [
+            "relevant_evidence_ids: 'INC-AB44B24-HC-0152' is not a record of this incident"
+          ],
+          "reasoning": "redis_outage on redis-cache"
+        },
+        {
+          "candidate": "C1",
+          "verdict": "insufficient",
+          "next_step": "request_evidence",
+          "recommendation": "diagnosis",
+          "requested_tool": "get_service_metrics",
+          "relevant": 10,
+          "contradicting": [],
+          "missing": [
+            "component_health",
+            "caller_dependency_checks",
+            "caller_error_logs",
+            "caller_cache_metrics",
+            "downstream_load"
+          ],
+          "claims": 16,
+          "problems": [],
+          "reasoning": "redis_outage on redis-cache"
+        },
+        {
+          "candidate": "C1",
+          "verdict": "insufficient",
+          "next_step": "request_evidence",
+          "recommendation": "diagnosis",
+          "requested_tool": "get_service_logs",
+          "relevant": 10,
+          "contradicting": [],
+          "missing": [
+            "component_health",
+            "caller_dependency_checks",
+            "caller_error_logs",
+            "caller_cache_metrics",
+            "downstream_load"
+          ],
+          "claims": 16,
+          "problems": [],
+          "reasoning": "redis_outage on redis-cache"
+        },
+        {
+          "candidate": "C1",
+          "verdict": "insufficient",
+          "next_step": "conclude",
+          "recommendation": "diagnosis",
+          "requested_tool": null,
+          "relevant": 10,
+          "contradicting": [],
+          "missing": [
+            "component_health",
+            "caller_dependency_checks",
+            "caller_error_logs",
+            "caller_cache_metrics",
+            "downstream_load"
+          ],
+          "claims": 16,
+          "problems": [],
+          "reasoning": "redis_outage on redis-cache"
+        }
+      ],
+      "evidence_requests": 4,
+      "model_contradicting_ids": [],
+      "correct": false,
+      "correct_component": false,
+      "false_diagnosis": false,
+      "proposal_matches_truth": false,
+      "cited_evidence_precision": null,
+      "supporting_evidence_precision": null,
+      "leaked_hidden": false
+    },
+    {
+      "scenario": "application-latency-regression-01",
+      "repeat": 2,
+      "investigator": "graph-v2",
+      "outcome": "failed",
+      "root_cause": null,
+      "abstention_reason": null,
+      "failure_reason": "validation_rejected",
+      "confidence": null,
+      "confidence_basis": null,
+      "validated_evidence": 0,
+      "contradicting_evidence": 0,
+      "validation_rejections": [
+        "missing_category_signal"
+      ],
+      "proposal": {
+        "category": "application_latency_regression",
+        "component_id": "inventory-service"
+      },
+      "proposed_claims": 20,
+      "construction_rejections": [],
+      "cited_evidence_ids": [
+        "INC-1D23BF-HC-0003",
+        "INC-1D23BF-HC-0004",
+        "INC-1D23BF-HC-0005",
+        "INC-1D23BF-HC-0006",
+        "INC-1D23BF-HC-0020",
+        "INC-1D23BF-HC-0021",
+        "INC-1D23BF-HC-0022",
+        "INC-1D23BF-HC-0023",
+        "INC-1D23BF-HC-0037",
+        "INC-1D23BF-HC-0038",
+        "INC-1D23BF-HC-0039",
+        "INC-1D23BF-HC-0040",
+        "INC-1D23BF-HC-0054",
+        "INC-1D23BF-HC-0055",
+        "INC-1D23BF-HC-0056",
+        "INC-1D23BF-HC-0057",
+        "INC-1D23BF-HC-0360",
+        "INC-1D23BF-HC-0361",
+        "INC-1D23BF-HC-0362",
+        "INC-1D23BF-HC-0363"
+      ],
+      "supporting_evidence_ids": [],
+      "unparseable_final_answers": 0,
+      "tool_calls": 13,
+      "rejected_tool_requests": 0,
+      "rejected_tools": [],
+      "model_calls": 4,
+      "hypotheses": [
+        "application_latency_regression on inventory-service: disagree",
+        "application_latency_regression on inventory-service: agree",
+        "application_latency_regression on inventory-service: agree",
+        "application_latency_regression on inventory-service: agree"
+      ],
+      "prompt_tokens_last": 16729,
+      "completion_tokens_total": 5266,
+      "seconds": 168.62,
+      "model_seconds": 168.58,
+      "explanation": "graph-v2 (model qwen2.5:3b via ollama) failed (validation_rejected): the validator rejected the proposal (1 rejections: ['missing_category_signal']). No root cause is asserted; the rejected model proposal is kept in the trace. Model explanation (model-generated, not verified): diagnosis",
+      "candidates": [
+        {
+          "id": "C1",
+          "root_cause": {
+            "category": "redis_outage",
+            "component_id": "redis-cache"
+          },
+          "rules_decision": "abstention",
+          "facts": 3
+        },
+        {
+          "id": "C2",
+          "root_cause": {
+            "category": "application_latency_regression",
+            "component_id": "inventory-service"
+          },
+          "rules_decision": "diagnosis",
+          "facts": 8
+        }
+      ],
+      "records_examined": 450,
+      "records_presented": 11,
+      "analysis_ms": 4.376,
+      "bundle_ms": 0.151,
+      "reviews": [
+        {
+          "candidate": "C2",
+          "verdict": "disagree",
+          "next_step": "request_evidence",
+          "recommendation": "abstention",
+          "requested_tool": "get_service_health",
+          "relevant": 7,
+          "contradicting": [],
+          "missing": [
+            "component_health",
+            "downstream_load",
+            "caller_error_logs",
+            "caller_cache_metrics",
+            "caller_dependency_checks"
+          ],
+          "claims": 7,
+          "problems": [],
+          "reasoning": "diagnosis"
+        },
+        {
+          "candidate": "C2",
+          "verdict": "agree",
+          "next_step": "request_evidence",
+          "recommendation": "diagnosis",
+          "requested_tool": "analyse_error_patterns",
+          "relevant": 20,
+          "contradicting": [],
+          "missing": [
+            "component_health",
+            "downstream_load",
+            "caller_error_logs",
+            "caller_cache_metrics",
+            "caller_dependency_checks"
+          ],
+          "claims": 20,
+          "problems": [],
+          "reasoning": "diagnosis"
+        },
+        {
+          "candidate": "C2",
+          "verdict": "agree",
+          "next_step": "request_evidence",
+          "recommendation": "diagnosis",
+          "requested_tool": "get_service_metrics",
+          "relevant": 20,
+          "contradicting": [],
+          "missing": [
+            "component_health",
+            "downstream_load",
+            "caller_error_logs",
+            "caller_cache_metrics",
+            "caller_dependency_checks"
+          ],
+          "claims": 20,
+          "problems": [],
+          "reasoning": "diagnosis"
+        },
+        {
+          "candidate": "C2",
+          "verdict": "agree",
+          "next_step": "conclude",
+          "recommendation": "diagnosis",
+          "requested_tool": null,
+          "relevant": 20,
+          "contradicting": [],
+          "missing": [
+            "component_health",
+            "downstream_load",
+            "caller_error_logs",
+            "caller_cache_metrics",
+            "caller_dependency_checks"
+          ],
+          "claims": 20,
+          "problems": [],
+          "reasoning": "diagnosis"
+        }
+      ],
+      "evidence_requests": 3,
+      "model_contradicting_ids": [],
+      "correct": false,
+      "correct_component": false,
+      "false_diagnosis": false,
+      "proposal_matches_truth": true,
+      "cited_evidence_precision": 0.0,
+      "supporting_evidence_precision": null,
+      "leaked_hidden": false
+    },
+    {
+      "scenario": "database-connection-exhaustion-01",
+      "repeat": 2,
+      "investigator": "graph-v2",
+      "outcome": "abstained",
+      "root_cause": null,
+      "abstention_reason": "insufficient_evidence",
+      "failure_reason": null,
+      "confidence": null,
+      "confidence_basis": null,
+      "validated_evidence": 0,
+      "contradicting_evidence": 9,
+      "validation_rejections": [],
+      "proposal": null,
+      "proposed_claims": 0,
+      "construction_rejections": [],
+      "cited_evidence_ids": [],
+      "supporting_evidence_ids": [],
+      "unparseable_final_answers": 0,
+      "tool_calls": 27,
+      "rejected_tool_requests": 0,
+      "rejected_tools": [],
+      "model_calls": 4,
+      "hypotheses": [
+        "database_connection_exhaustion on database: disagree",
+        "database_connection_exhaustion on database: disagree",
+        "database_connection_exhaustion on database: disagree",
+        "database_connection_exhaustion on database: disagree"
+      ],
+      "prompt_tokens_last": 20900,
+      "completion_tokens_total": 6450,
+      "seconds": 231.86,
+      "model_seconds": 231.81,
+      "explanation": "graph-v2 (model qwen2.5:3b via ollama) abstained: the model reviewed C2 (disagree) and abstained (insufficient_evidence). No root cause is asserted. Model explanation (model-generated, not verified): diagnosis",
+      "candidates": [
+        {
+          "id": "C1",
+          "root_cause": {
+            "category": "redis_outage",
+            "component_id": "redis-cache"
+          },
+          "rules_decision": "abstention",
+          "facts": 3
+        },
+        {
+          "id": "C2",
+          "root_cause": {
+            "category": "database_connection_exhaustion",
+            "component_id": "database"
+          },
+          "rules_decision": "diagnosis",
+          "facts": 20
+        },
+        {
+          "id": "C3",
+          "root_cause": {
+            "category": "application_latency_regression",
+            "component_id": "inventory-service"
+          },
+          "rules_decision": "abstention",
+          "facts": 8
+        },
+        {
+          "id": "C4",
+          "root_cause": {
+            "category": "payment_service_failure",
+            "component_id": "payment-service"
+          },
+          "rules_decision": "abstention",
+          "facts": 13
+        }
+      ],
+      "records_examined": 699,
+      "records_presented": 41,
+      "analysis_ms": 11.063,
+      "bundle_ms": 0.498,
+      "reviews": [
+        {
+          "candidate": "C2",
+          "verdict": "disagree",
+          "next_step": "request_evidence",
+          "recommendation": "abstention",
+          "requested_tool": "get_service_metrics",
+          "relevant": 17,
+          "contradicting": [
+            "INC-4C4B7E-HC-0070",
+            "INC-4C4B7E-HC-0073",
+            "INC-4C4B7E-HC-0077",
+            "INC-4C4B7E-HC-0078",
+            "INC-4C4B7E-HC-0087",
+            "INC-4C4B7E-HC-0090",
+            "INC-4C4B7E-HC-0094",
+            "INC-4C4B7E-HC-0095",
+            "INC-4C4B7E-HC-0107",
+            "INC-4C4B7E-HC-0111",
+            "INC-4C4B7E-LOG-0011",
+            "INC-4C4B7E-LOG-0015",
+            "INC-4C4B7E-LOG-0018",
+            "INC-4C4B7E-LOG-0019",
+            "INC-4C4B7E-LOG-0021",
+            "INC-4C4B7E-LOG-0023",
+            "INC-4C4B7E-MET-0017"
+          ],
+          "missing": [
+            "component_health",
+            "caller_dependency_checks",
+            "caller_error_logs",
+            "caller_cache_metrics",
+            "downstream_load"
+          ],
+          "claims": 20,
+          "problems": [],
+          "reasoning": "diagnosis"
+        },
+        {
+          "candidate": "C2",
+          "verdict": "disagree",
+          "next_step": "request_evidence",
+          "recommendation": "abstention",
+          "requested_tool": "get_service_health",
+          "relevant": 11,
+          "contradicting": [
+            "INC-4C4B7E-MET-0001",
+            "INC-4C4B7E-MET-0005",
+            "INC-4C4B7E-MET-0009",
+            "INC-4C4B7E-MET-0013",
+            "INC-4C4B7E-MET-0021",
+            "INC-4C4B7E-MET-0077",
+            "INC-4C4B7E-MET-0081",
+            "INC-4C4B7E-MET-0085",
+            "INC-4C4B7E-MET-0089",
+            "INC-4C4B7E-MET-0093",
+            "INC-4C4B7E-MET-0097"
+          ],
+          "missing": [
+            "component_health",
+            "caller_dependency_checks",
+            "caller_error_logs",
+            "caller_cache_metrics",
+            "downstream_load"
+          ],
+          "claims": 11,
+          "problems": [],
+          "reasoning": "diagnosis"
+        },
+        {
+          "candidate": "C2",
+          "verdict": "disagree",
+          "next_step": "request_evidence",
+          "recommendation": "abstention",
+          "requested_tool": "query_service_logs",
+          "relevant": 20,
+          "contradicting": [
+            "INC-4C4B7E-HC-0070",
+            "INC-4C4B7E-HC-0087",
+            "INC-4C4B7E-HC-0090",
+            "INC-4C4B7E-HC-0094",
+            "INC-4C4B7E-HC-0107",
+            "INC-4C4B7E-HC-0111",
+            "INC-4C4B7E-HC-0112",
+            "INC-4C4B7E-HC-0113",
+            "INC-4C4B7E-HC-0117"
+          ],
+          "missing": [
+            "component_health",
+            "caller_dependency_checks",
+            "caller_error_logs",
+            "caller_cache_metrics",
+            "downstream_load"
+          ],
+          "claims": 20,
+          "problems": [],
+          "reasoning": "diagnosis"
+        },
+        {
+          "candidate": "C2",
+          "verdict": "disagree",
+          "next_step": "conclude",
+          "recommendation": "abstention",
+          "requested_tool": null,
+          "relevant": 20,
+          "contradicting": [
+            "INC-4C4B7E-HC-0070",
+            "INC-4C4B7E-HC-0087",
+            "INC-4C4B7E-HC-0090",
+            "INC-4C4B7E-HC-0094",
+            "INC-4C4B7E-HC-0107",
+            "INC-4C4B7E-HC-0111",
+            "INC-4C4B7E-HC-0112",
+            "INC-4C4B7E-HC-0113",
+            "INC-4C4B7E-HC-0117"
+          ],
+          "missing": [
+            "component_health",
+            "caller_dependency_checks",
+            "caller_error_logs",
+            "caller_cache_metrics",
+            "downstream_load"
+          ],
+          "claims": 20,
+          "problems": [],
+          "reasoning": "diagnosis"
+        }
+      ],
+      "evidence_requests": 3,
+      "model_contradicting_ids": [
+        "INC-4C4B7E-HC-0070",
+        "INC-4C4B7E-HC-0073",
+        "INC-4C4B7E-HC-0077",
+        "INC-4C4B7E-HC-0078",
+        "INC-4C4B7E-HC-0087",
+        "INC-4C4B7E-HC-0090",
+        "INC-4C4B7E-HC-0094",
+        "INC-4C4B7E-HC-0095",
+        "INC-4C4B7E-HC-0107",
+        "INC-4C4B7E-HC-0111",
+        "INC-4C4B7E-HC-0112",
+        "INC-4C4B7E-HC-0113",
+        "INC-4C4B7E-HC-0117",
+        "INC-4C4B7E-LOG-0011",
+        "INC-4C4B7E-LOG-0015",
+        "INC-4C4B7E-LOG-0018",
+        "INC-4C4B7E-LOG-0019",
+        "INC-4C4B7E-LOG-0021",
+        "INC-4C4B7E-LOG-0023",
+        "INC-4C4B7E-MET-0001",
+        "INC-4C4B7E-MET-0005",
+        "INC-4C4B7E-MET-0009",
+        "INC-4C4B7E-MET-0013",
+        "INC-4C4B7E-MET-0017",
+        "INC-4C4B7E-MET-0021",
+        "INC-4C4B7E-MET-0077",
+        "INC-4C4B7E-MET-0081",
+        "INC-4C4B7E-MET-0085",
+        "INC-4C4B7E-MET-0089",
+        "INC-4C4B7E-MET-0093",
+        "INC-4C4B7E-MET-0097"
+      ],
+      "correct": false,
+      "correct_component": false,
+      "false_diagnosis": false,
+      "proposal_matches_truth": false,
+      "cited_evidence_precision": null,
+      "supporting_evidence_precision": null,
+      "leaked_hidden": false
+    },
+    {
+      "scenario": "payment-service-failure-01",
+      "repeat": 2,
+      "investigator": "graph-v2",
+      "outcome": "failed",
+      "root_cause": null,
+      "abstention_reason": null,
+      "failure_reason": "validation_rejected",
+      "confidence": null,
+      "confidence_basis": null,
+      "validated_evidence": 0,
+      "contradicting_evidence": 3,
+      "validation_rejections": [
+        "missing_category_signal",
+        "missing_dependency_health_evidence"
+      ],
+      "proposal": {
+        "category": "payment_service_failure",
+        "component_id": "payment-service"
+      },
+      "proposed_claims": 11,
+      "construction_rejections": [],
+      "cited_evidence_ids": [
+        "INC-012104-MET-0004",
+        "INC-012104-MET-0008",
+        "INC-012104-MET-0012",
+        "INC-012104-MET-0016",
+        "INC-012104-MET-0020",
+        "INC-012104-MET-0080",
+        "INC-012104-MET-0084",
+        "INC-012104-MET-0088",
+        "INC-012104-MET-0092",
+        "INC-012104-MET-0096",
+        "INC-012104-MET-0100"
+      ],
+      "supporting_evidence_ids": [],
+      "unparseable_final_answers": 0,
+      "tool_calls": 16,
+      "rejected_tool_requests": 0,
+      "rejected_tools": [],
+      "model_calls": 4,
+      "hypotheses": [
+        "payment_service_failure on payment-service: disagree",
+        "payment_service_failure on payment-service: disagree",
+        "payment_service_failure on payment-service: disagree",
+        "payment_service_failure on payment-service: agree"
+      ],
+      "prompt_tokens_last": 14525,
+      "completion_tokens_total": 4629,
+      "seconds": 154.06,
+      "model_seconds": 154.02,
+      "explanation": "graph-v2 (model qwen2.5:3b via ollama) failed (validation_rejected): the validator rejected the proposal (2 rejections: ['missing_category_signal', 'missing_dependency_health_evidence']). No root cause is asserted; the rejected model proposal is kept in the trace. Model explanation (model-generated, not verified): The new dependency checks show that the database service remains healthy and ready throughout the observed period. The error rate has increased from 0.001 to 0.6004, which is a significant increase. The error logs and dependency checks are observed, but the component health and downstream load signals are still missing. The anchoring of the payment service's health checks is a strong signal, but the component health and downstream load signals are missing.",
+      "candidates": [
+        {
+          "id": "C1",
+          "root_cause": {
+            "category": "redis_outage",
+            "component_id": "redis-cache"
+          },
+          "rules_decision": "abstention",
+          "facts": 3
+        },
+        {
+          "id": "C2",
+          "root_cause": {
+            "category": "payment_service_failure",
+            "component_id": "payment-service"
+          },
+          "rules_decision": "diagnosis",
+          "facts": 11
+        }
+      ],
+      "records_examined": 456,
+      "records_presented": 15,
+      "analysis_ms": 5.974,
+      "bundle_ms": 0.233,
+      "reviews": [
+        {
+          "candidate": "C2",
+          "verdict": "disagree",
+          "next_step": "request_evidence",
+          "recommendation": "abstention",
+          "requested_tool": "get_service_health",
+          "relevant": 11,
+          "contradicting": [
+            "INC-012104-HC-0016",
+            "INC-012104-HC-0033",
+            "INC-012104-HC-0050"
+          ],
+          "missing": [
+            "component_health",
+            "downstream_load"
+          ],
+          "claims": 4,
+          "problems": [],
+          "reasoning": "C2 is the only candidate with a diagnosis verdict. I will review the supporting and contradicting facts for C2 and check for any missing signals or contradictions."
+        },
+        {
+          "candidate": "C2",
+          "verdict": "disagree",
+          "next_step": "request_evidence",
+          "recommendation": "diagnosis",
+          "requested_tool": "get_service_metrics",
+          "relevant": 20,
+          "contradicting": [
+            "INC-012104-HC-0016",
+            "INC-012104-HC-0033",
+            "INC-012104-HC-0050"
+          ],
+          "missing": [
+            "component_health",
+            "downstream_load"
+          ],
+          "claims": 20,
+          "problems": [],
+          "reasoning": "The new observations show that the payment service remains healthy throughout the observed period. However, the lack of observed unhealthy status changes and the absence of component health signals are still missing. The error logs and dependency checks are observed, but the component health and downstream load signals are still missing. The anchoring of the payment service's health checks is a strong signal, but the component health and downstream load signals are missing."
+        },
+        {
+          "candidate": "C2",
+          "verdict": "disagree",
+          "next_step": "request_evidence",
+          "recommendation": "diagnosis",
+          "requested_tool": "inspect_dependencies",
+          "relevant": 11,
+          "contradicting": [
+            "INC-012104-HC-0016",
+            "INC-012104-HC-0033",
+            "INC-012104-HC-0050"
+          ],
+          "missing": [
+            "component_health",
+            "downstream_load"
+          ],
+          "claims": 11,
+          "problems": [],
+          "reasoning": "The new metric observations show that the request rate remains consistently at 36.0 requests per second throughout the observed period. The error rate has increased from 0.001 to 0.6004, which is a significant increase. The error logs and dependency checks are observed, but the component health and downstream load signals are still missing. The anchoring of the payment service's health checks is a strong signal, but the component health and downstream load signals are missing."
+        },
+        {
+          "candidate": "C2",
+          "verdict": "agree",
+          "next_step": "conclude",
+          "recommendation": "diagnosis",
+          "requested_tool": null,
+          "relevant": 15,
+          "contradicting": [
+            "INC-012104-HC-0016",
+            "INC-012104-HC-0033",
+            "INC-012104-HC-0050"
+          ],
+          "missing": [
+            "component_health",
+            "downstream_load"
+          ],
+          "claims": 11,
+          "problems": [],
+          "reasoning": "The new dependency checks show that the database service remains healthy and ready throughout the observed period. The error rate has increased from 0.001 to 0.6004, which is a significant increase. The error logs and dependency checks are observed, but the component health and downstream load signals are still missing. The anchoring of the payment service's health checks is a strong signal, but the component health and downstream load signals are missing."
+        }
+      ],
+      "evidence_requests": 3,
+      "model_contradicting_ids": [
+        "INC-012104-HC-0016",
+        "INC-012104-HC-0033",
+        "INC-012104-HC-0050"
+      ],
+      "correct": false,
+      "correct_component": false,
+      "false_diagnosis": false,
+      "proposal_matches_truth": true,
+      "cited_evidence_precision": 0.5455,
+      "supporting_evidence_precision": null,
+      "leaked_hidden": false
+    },
+    {
+      "scenario": "redis-outage-protected-fallback-01",
+      "repeat": 2,
+      "investigator": "graph-v2",
+      "outcome": "abstained",
+      "root_cause": null,
+      "abstention_reason": "insufficient_evidence",
+      "failure_reason": null,
+      "confidence": null,
+      "confidence_basis": null,
+      "validated_evidence": 0,
+      "contradicting_evidence": 0,
+      "validation_rejections": [],
+      "proposal": null,
+      "proposed_claims": 0,
+      "construction_rejections": [],
+      "cited_evidence_ids": [],
+      "supporting_evidence_ids": [],
+      "unparseable_final_answers": 0,
+      "tool_calls": 15,
+      "rejected_tool_requests": 3,
+      "rejected_tools": [
+        "get_service_metrics",
+        "get_service_metrics",
+        "get_service_logs"
+      ],
+      "model_calls": 5,
+      "hypotheses": [
+        "redis_outage on redis-cache: insufficient",
+        "redis_outage on redis-cache: insufficient",
+        "redis_outage on redis-cache: insufficient",
+        "redis_outage on redis-cache: insufficient"
+      ],
+      "prompt_tokens_last": 10228,
+      "completion_tokens_total": 6086,
+      "seconds": 166.01,
+      "model_seconds": 165.98,
+      "explanation": "graph-v2 (model qwen2.5:3b via ollama) abstained: the model reviewed C1 (insufficient) and abstained (insufficient_evidence); its verdict (insufficient) and recommendation (diagnosis) disagree, so it is treated as an abstention. No root cause is asserted. Model explanation (model-generated, not verified): redis_outage on redis-cache",
+      "candidates": [
+        {
+          "id": "C1",
+          "root_cause": {
+            "category": "redis_outage",
+            "component_id": "redis-cache"
+          },
+          "rules_decision": "diagnosis",
+          "facts": 23
+        }
+      ],
+      "records_examined": 431,
+      "records_presented": 24,
+      "analysis_ms": 5.057,
+      "bundle_ms": 0.195,
+      "reviews": [
+        {
+          "candidate": "C1",
+          "verdict": "insufficient",
+          "next_step": "request_evidence",
+          "recommendation": "diagnosis",
+          "requested_tool": "get_service_metrics",
+          "relevant": 20,
+          "contradicting": [],
+          "missing": [
+            "component_health",
+            "caller_dependency_checks",
+            "caller_error_logs",
+            "caller_cache_metrics",
+            "downstream_load"
+          ],
+          "claims": 18,
+          "problems": [],
+          "reasoning": "redis_outage on redis-cache"
+        },
+        {
+          "candidate": "C1",
+          "verdict": "insufficient",
+          "next_step": "request_evidence",
+          "recommendation": "diagnosis",
+          "requested_tool": "get_service_metrics",
+          "relevant": 11,
+          "contradicting": [],
+          "missing": [
+            "component_health",
+            "caller_dependency_checks",
+            "caller_error_logs",
+            "caller_cache_metrics",
+            "downstream_load"
+          ],
+          "claims": 18,
+          "problems": [
+            "relevant_evidence_ids: 'INC-AB44B24-HC-0152' is not a record of this incident"
+          ],
+          "reasoning": "redis_outage on redis-cache"
+        },
+        {
+          "candidate": "C1",
+          "verdict": "insufficient",
+          "next_step": "request_evidence",
+          "recommendation": "diagnosis",
+          "requested_tool": "get_service_metrics",
+          "relevant": 10,
+          "contradicting": [],
+          "missing": [
+            "component_health",
+            "caller_dependency_checks",
+            "caller_error_logs",
+            "caller_cache_metrics",
+            "downstream_load"
+          ],
+          "claims": 16,
+          "problems": [],
+          "reasoning": "redis_outage on redis-cache"
+        },
+        {
+          "candidate": "C1",
+          "verdict": "insufficient",
+          "next_step": "request_evidence",
+          "recommendation": "diagnosis",
+          "requested_tool": "get_service_logs",
+          "relevant": 10,
+          "contradicting": [],
+          "missing": [
+            "component_health",
+            "caller_dependency_checks",
+            "caller_error_logs",
+            "caller_cache_metrics",
+            "downstream_load"
+          ],
+          "claims": 16,
+          "problems": [],
+          "reasoning": "redis_outage on redis-cache"
+        },
+        {
+          "candidate": "C1",
+          "verdict": "insufficient",
+          "next_step": "conclude",
+          "recommendation": "diagnosis",
+          "requested_tool": null,
+          "relevant": 10,
+          "contradicting": [],
+          "missing": [
+            "component_health",
+            "caller_dependency_checks",
+            "caller_error_logs",
+            "caller_cache_metrics",
+            "downstream_load"
+          ],
+          "claims": 16,
+          "problems": [],
+          "reasoning": "redis_outage on redis-cache"
+        }
+      ],
+      "evidence_requests": 4,
+      "model_contradicting_ids": [],
+      "correct": false,
+      "correct_component": false,
+      "false_diagnosis": false,
+      "proposal_matches_truth": false,
+      "cited_evidence_precision": null,
+      "supporting_evidence_precision": null,
+      "leaked_hidden": false
+    }
+  ],
+  "leak_check_note": "leaked_hidden recomputed after the run from the stored run data, excluding harness-added keys (the first computation counted the harness's own 'scenario' label); no investigator output contains a scenario ID or store fingerprint",
+  "variant": "canonical: the guided task message as shipped (no category policy note)"
+}

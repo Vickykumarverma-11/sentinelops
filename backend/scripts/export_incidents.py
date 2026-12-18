@@ -4,9 +4,10 @@ Usage (from backend/):
 
     ../.venv/bin/python scripts/export_incidents.py [--out DIR] [--check]
 
-Simulates every scenario the simulator can run end to end (today only the
-redis outage; other categories raise ``ScenarioConfigurationError`` and are
-reported as skipped) and writes, with ``sentinelops.api.catalog.write_catalog``:
+Simulates every scenario with ``simulate_scenario`` (since S11 all four
+categories; a scenario that cannot be simulated raises
+``ScenarioConfigurationError`` and is reported as skipped) and writes, with
+``sentinelops.api.catalog.write_catalog``:
 
 - ``<incident_id>.store.json``: exactly ``SealedEvidenceStore.canonical_bytes()``;
 - ``topology.json``: the approved domain topology;
@@ -30,7 +31,7 @@ sys.path.insert(0, str(BACKEND / "tests"))
 from conftest import approved_topology  # noqa: E402
 
 from sentinelops.api.catalog import write_catalog  # noqa: E402
-from sentinelops.simulation.run import simulate_cache_outage  # noqa: E402
+from sentinelops.simulation.run import simulate_scenario  # noqa: E402
 from sentinelops.simulation.scenarios.config import ScenarioConfigurationError  # noqa: E402
 from sentinelops.simulation.scenarios.loader import load_scenarios  # noqa: E402
 from sentinelops.simulation.scenarios.registry import ScenarioRegistry  # noqa: E402
@@ -45,7 +46,7 @@ def export_stores(topology):
     stores, skipped = [], []
     for scenario in load_scenarios(SCENARIOS_DIR, ScenarioRegistry()).all():
         try:
-            output = simulate_cache_outage(scenario=scenario, topology=topology)
+            output = simulate_scenario(scenario=scenario, topology=topology)
         except ScenarioConfigurationError as error:
             skipped.append((scenario.scenario_id, str(error)))
             continue

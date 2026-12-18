@@ -4,7 +4,11 @@ Two deterministic steps, no model and no ground truth:
 
 1. ``analyse(incident_id, topology, call)`` runs the ``rules-v1`` evaluation
    (``investigator.evaluate_cache``: the same tool calls, R1-R6) for every
-   cache in the topology, through the caller's recording ``call``.
+   cache in the topology, through the caller's recording ``call``. Since S11
+   (ADR-019), when no cache anchors, it also runs
+   ``fault_evaluation.evaluate_fault_candidates`` (R7-R22) and adds every
+   **anchored** database, payment or latency candidate; with an anchored
+   cache the result is exactly as before.
 2. ``build_bundles(analyses, store=..., topology=...)`` turns each cache's
    findings into a ``CandidateBundle``: the candidate root cause, the rules'
    own decision, one assessment per signal group, a summary per rule, and
@@ -28,6 +32,7 @@ from collections import defaultdict
 from collections.abc import Iterable, Sequence
 
 from sentinelops.diagnostics import rules
+from sentinelops.diagnostics.fault_evaluation import FaultCandidate, evaluate_fault_candidates
 from sentinelops.diagnostics.investigator import ToolCall, evaluate_cache
 from sentinelops.domain.claims import (
     HealthObservationClaim,
@@ -62,19 +67,38 @@ _RULE_METRIC = {
     "R4": MetricName.CACHE_HIT_RATIO,
     "R5": MetricName.CACHE_FALLBACK_REQUESTS_PER_S,
     "R6": MetricName.DB_QUERIES_PER_S,
+    # S11: metric rules of the R7-R22 families
+    "R8": MetricName.DB_CONNECTION_UTILISATION,
+    "R9": MetricName.DB_CONNECTION_WAIT_MS,
+    "R12": MetricName.ERROR_RATE,
+    "R13": MetricName.ERROR_RATE,
+    "R18": MetricName.LATENCY_P99_MS,
+    "R22": MetricName.ERROR_RATE,
 }
 SCOPE_NOTE = (
     "candidates cover redis_outage only (the rules' scope); other categories are not assessed"
 )
 
-Analysis = tuple[str, list[rules.RuleFinding]]
+FAULT_SCOPE_NOTE = (
+    "no cache was anchored, so the rules also assessed database, payment and latency "
+    "candidates; only anchored ones are listed"
+)
+
+Analysis = tuple[str, list[rules.RuleFinding]] | FaultCandidate
 
 
 def analyse(incident_id: str, topology: ServiceTopology, call: ToolCall) -> list[Analysis]:
-    """``evaluate_cache`` for each cache service, sorted by ID."""
+    """``evaluate_cache`` for each cache service, sorted by ID; then, only if no
+    cache anchored, the anchored S11 candidates in evaluation order."""
 
     caches = sorted(s.id for s in topology.services if s.kind is ServiceKind.CACHE)
-    return [(cache, evaluate_cache(cache, incident_id, topology, call)) for cache in caches]
+    analyses: list[Analysis] = [
+        (cache, evaluate_cache(cache, incident_id, topology, call)) for cache in caches
+    ]
+    if any(findings[0].assessment is SignalAssessment.SUPPORTS for _, findings in analyses):
+        return analyses
+    faults = evaluate_fault_candidates(incident_id, topology, call)
+    return [*analyses, *(c for c in faults if c.anchored)]
 
 
 def build_bundles(
@@ -83,10 +107,17 @@ def build_bundles(
     if type(store) is not SealedEvidenceStore or type(topology) is not ServiceTopology:
         raise TypeError("build_bundles needs a SealedEvidenceStore and a ServiceTopology")
     services = frozenset(s.id for s in topology.services)
-    anchored = sum(findings[0].assessment is SignalAssessment.SUPPORTS for _, findings in analyses)
+    caches = [a for a in analyses if not isinstance(a, FaultCandidate)]
+    faults = [a for a in analyses if isinstance(a, FaultCandidate)]
+    anchored = sum(findings[0].assessment is SignalAssessment.SUPPORTS for _, findings in caches)
+    # S11: among non-cache candidates a tie is several the rules *propose* (an
+    # anchor alone is weak there); for caches it stays several anchored ones.
+    competing = anchored > 1 or sum(c.decision().propose for c in faults) > 1
     return tuple(
-        _bundle(f"C{n}", cache, findings, store, services, competing=anchored > 1)
-        for n, (cache, findings) in enumerate(analyses, start=1)
+        _fault_bundle(f"C{n}", item, store, services, competing=competing)
+        if isinstance(item, FaultCandidate)
+        else _bundle(f"C{n}", item[0], item[1], store, services, competing=competing)
+        for n, item in enumerate(analyses, start=1)
     )
 
 
@@ -124,47 +155,7 @@ def _bundle(candidate_id, cache, findings, store, services, *, competing) -> Can
     else:
         decision = rules.decide(groups)
 
-    supporting: dict[str, list[EvidenceFact]] = defaultdict(list)
-    contradicting: dict[str, list[EvidenceFact]] = defaultdict(list)
-    seen: set[tuple] = set()
-
-    def add(target, group, fact):
-        key = (fact.baseline_evidence_id, fact.evidence_id, fact.metric_name)
-        if key not in seen:
-            seen.add(key)
-            target[group].append(fact)
-
-    # Contradictions have their own bound, so supporting facts can never displace them.
-    for finding in findings:
-        group = finding.signal_group
-        metric = _RULE_METRIC.get(finding.rule_id)
-        ids = list(finding.contradicting_ids)
-        if metric is not None:
-            for baseline_id, later_id in zip(ids[0::2], ids[1::2], strict=True):
-                add(
-                    contradicting,
-                    group,
-                    _change_fact(
-                        store.get(baseline_id), store.get(later_id), metric, "contradicts", group
-                    ),
-                )
-        else:
-            for evidence_id in ids:
-                add(
-                    contradicting,
-                    group,
-                    _fact(store.get(evidence_id), "contradicts", group, services),
-                )
-    for finding in findings:
-        if finding.assessment not in (SignalAssessment.SUPPORTS, SignalAssessment.MIXED):
-            continue
-        for claim in finding.claims:
-            add(
-                supporting,
-                finding.signal_group,
-                _claim_fact(claim, store, finding.signal_group, services),
-            )
-
+    supporting, contradicting = _collect(findings, store, services)
     shown_supporting, shown_contradicting, omitted = _bound(supporting, contradicting)
     limitations = [SCOPE_NOTE]
     if not is_anchored:
@@ -206,10 +197,98 @@ def _bundle(candidate_id, cache, findings, store, services, *, competing) -> Can
     )
 
 
-def _bound(supporting, contradicting):
+def _fault_bundle(candidate_id, candidate: FaultCandidate, store, services, *, competing):
+    """The S11 counterpart of ``_bundle`` for an anchored R7-R22 candidate."""
+
+    groups = candidate.assessments()
+    decision = candidate.decision()
+    supporting, contradicting = _collect(candidate.findings, store, services)
+    shown_supporting, shown_contradicting, omitted = _bound(
+        supporting, contradicting, candidate.groups
+    )
+    limitations = [FAULT_SCOPE_NOTE]
+    missing = [g for g, a in groups.items() if a is SignalAssessment.NOT_OBSERVED]
+    if missing:
+        limitations.append(f"signal groups without observations: {', '.join(missing)}")
+    limitations.append(
+        "the anchor compares with the first value in the window, other metric rules with the "
+        "last value before the fault period; normal bounds are not defined"
+    )
+    if omitted:
+        limitations.append("some facts were left out to bound the bundle; see omitted")
+    if competing:
+        limitations.append(
+            "the rules corroborate more than one candidate; the evidence does not single out "
+            "one component"
+        )
+    return CandidateBundle(
+        candidate_id=candidate_id,
+        root_cause=candidate.root_cause,
+        anchored=candidate.anchored,
+        rules_decision="diagnosis" if decision.propose else "abstention",
+        rules_abstention_reason=decision.abstention_reason,
+        rules_detail=decision.detail[:500],
+        group_assessments=tuple(
+            GroupAssessment(signal_group=g, assessment=a) for g, a in groups.items()
+        ),
+        rules=tuple(_summary(f) for f in candidate.findings),
+        supporting=shown_supporting,
+        contradicting=shown_contradicting,
+        omitted=omitted,
+        limitations=tuple(limitations),
+    )
+
+
+def _collect(findings, store, services):
+    """Supporting and contradicting facts per signal group, in rule order."""
+
+    supporting: dict[str, list[EvidenceFact]] = defaultdict(list)
+    contradicting: dict[str, list[EvidenceFact]] = defaultdict(list)
+    seen: set[tuple] = set()
+
+    def add(target, group, fact):
+        key = (fact.baseline_evidence_id, fact.evidence_id, fact.metric_name)
+        if key not in seen:
+            seen.add(key)
+            target[group].append(fact)
+
+    # Contradictions have their own bound, so supporting facts can never displace them.
+    for finding in findings:
+        group = finding.signal_group
+        metric = _RULE_METRIC.get(finding.rule_id)
+        ids = list(finding.contradicting_ids)
+        if metric is not None:
+            for baseline_id, later_id in zip(ids[0::2], ids[1::2], strict=True):
+                add(
+                    contradicting,
+                    group,
+                    _change_fact(
+                        store.get(baseline_id), store.get(later_id), metric, "contradicts", group
+                    ),
+                )
+        else:
+            for evidence_id in ids:
+                add(
+                    contradicting,
+                    group,
+                    _fact(store.get(evidence_id), "contradicts", group, services),
+                )
+    for finding in findings:
+        if finding.assessment not in (SignalAssessment.SUPPORTS, SignalAssessment.MIXED):
+            continue
+        for claim in finding.claims:
+            add(
+                supporting,
+                finding.signal_group,
+                _claim_fact(claim, store, finding.signal_group, services),
+            )
+    return supporting, contradicting
+
+
+def _bound(supporting, contradicting, groups=rules.SIGNAL_GROUPS):
     omitted: list[OmittedFacts] = []
     shown_supporting: list[EvidenceFact] = []
-    for group in rules.SIGNAL_GROUPS:
+    for group in groups:
         facts = supporting.get(group, [])
         room = max(0, min(PER_GROUP_SUPPORTING, MAX_SUPPORTING_FACTS - len(shown_supporting)))
         shown_supporting += facts[:room]
@@ -218,7 +297,7 @@ def _bound(supporting, contradicting):
                 OmittedFacts(signal_group=group, stance="supports", shown=room, total=len(facts))
             )
     shown_contradicting: list[EvidenceFact] = []
-    for group in rules.SIGNAL_GROUPS:
+    for group in groups:
         facts = contradicting.get(group, [])
         room = max(0, MAX_CONTRADICTING_FACTS - len(shown_contradicting))
         shown_contradicting += facts[:room]

@@ -2,8 +2,8 @@ import 'package:flutter/material.dart';
 
 import 'core/api_client.dart';
 import 'core/config.dart';
+import 'core/routes.dart';
 import 'data/sentinel_repository.dart';
-import 'features/dashboard/dashboard_screen.dart';
 
 void main() {
   final config = AppConfig.fromEnvironment();
@@ -25,6 +25,8 @@ class SentinelOpsApp extends StatelessWidget {
       cardTheme: const CardThemeData(elevation: 0.5),
       visualDensity: VisualDensity.standard,
     ),
-    home: DashboardScreen(repository: repository),
+    initialRoute: Routes.home,
+    onGenerateRoute: Routes.generator(repository),
+    onUnknownRoute: Routes.unknown,
   );
 }

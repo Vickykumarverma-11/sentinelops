@@ -1,14 +1,23 @@
 {
-  "run_id": "RUN-482F73ECF85BEA32",
+  "run_id": "RUN-D384B32611882A24",
   "incident_id": "INC-AB4B24",
   "strategy": "ai",
   "investigator": "graph-v2",
   "investigation_id": "INV-E5D8A790CCA6",
   "status": "completed",
   "verdict": "failed",
-  "started_at": "2026-12-18T14:22:18.883650Z",
-  "completed_at": "2026-12-18T14:22:18.904480Z",
-  "duration_ms": 20.8,
+  "terminal": true,
+  "created_at": "2026-12-18T17:15:33.259782Z",
+  "started_at": "2026-12-18T17:15:33.261431Z",
+  "completed_at": "2026-12-18T17:15:33.285035Z",
+  "updated_at": "2026-12-18T17:15:33.285035Z",
+  "duration_ms": 23.6,
+  "elapsed_ms": 23.6,
+  "poll_after_ms": null,
+  "progress": {
+    "tool_calls": 12,
+    "model_turns": 1
+  },
   "outcome": "failed",
   "diagnosis": null,
   "confidence": null,
@@ -22,5 +31,6 @@
     "runtime": "test_double",
     "name": "scripted-double"
   },
-  "trace_available": true
+  "trace_available": true,
+  "trace_complete": true
 }

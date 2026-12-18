@@ -1,0 +1,18 @@
+{
+  "scenario_id": "payment-service-failure-01",
+  "name": "Payment Service Failure",
+  "description": "The payment service fails a large share of its own requests while its dependencies stay healthy.",
+  "seed": 3301,
+  "severity": "sev2",
+  "reported_service_id": "order-service",
+  "window_start": "2026-12-03T10:00:00Z",
+  "window_end": "2026-12-03T12:00:00Z",
+  "fault_category": "payment_service_failure",
+  "fault": {
+    "start_at": "2026-12-03T10:30:00Z",
+    "error_fraction": 0.6
+  },
+  "incident_title": "Checkout errors on order-service",
+  "detected_at": "2026-12-03T10:35:00Z",
+  "expected_outcome": "diagnose"
+}

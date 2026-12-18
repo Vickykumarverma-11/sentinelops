@@ -1,0 +1,19 @@
+{
+  "scenario_id": "application-latency-regression-01",
+  "name": "Application Latency Regression",
+  "description": "An application service becomes slower after a change to its own request processing, while all of its dependencies stay healthy.",
+  "seed": 7310,
+  "severity": "sev3",
+  "reported_service_id": "order-service",
+  "window_start": "2026-12-03T10:00:00Z",
+  "window_end": "2026-12-03T12:00:00Z",
+  "fault_category": "application_latency_regression",
+  "fault": {
+    "start_at": "2026-12-03T10:25:00Z",
+    "component_id": "inventory-service",
+    "added_latency_ms": 300.0
+  },
+  "incident_title": "Slow responses on order-service",
+  "detected_at": "2026-12-03T10:40:00Z",
+  "expected_outcome": "diagnose"
+}

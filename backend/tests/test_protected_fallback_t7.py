@@ -531,10 +531,13 @@ def test_observable_snapshots_do_not_report_the_configured_ceiling(run):
 # --- Regression: fixtures -----------------------------------------------------------
 
 
-def test_exactly_two_scenario_fixtures_are_loaded():
+def test_exactly_the_four_scenario_fixtures_are_loaded():
+    # S11 added the latency and payment fixtures (one per approved category).
     scenarios = load_scenarios(SCENARIOS_DIR, ScenarioRegistry()).all()
 
     assert [s.scenario_id for s in scenarios] == [
+        "application-latency-regression-01",
         "database-connection-exhaustion-01",
+        "payment-service-failure-01",
         SCENARIO_ID,
     ]

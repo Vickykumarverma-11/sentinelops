@@ -37,13 +37,56 @@ failure for that claim:
   the component, a valid claim that the component's dependency check on it was
   ``healthy`` (``missing_dependency_health_evidence``). The metric path of
   §5.4.1 needs "normal bounds", still undefined (Q-M7), so it is not accepted.
-- other categories: no category rule yet; only the general checks apply.
+  Since S11 also a valid claim that the component's ``latency_p50_ms`` or
+  ``latency_p99_ms`` increased (``missing_category_signal``; BUG-014: a
+  latency regression without any latency evidence was accepted before).
+- ``database_connection_exhaustion`` (S11): a valid claim that the database's
+  readiness, or a dependency check on it, was ``unhealthy``
+  (``missing_category_signal``).
+- ``payment_service_failure`` (S11, §3.4): a valid own-failure claim, either
+  an ``error``/``critical`` log of the component whose record has no
+  ``dependency`` attribute, or an increase of the component's ``error_rate``
+  (``missing_category_signal``); and, as for a latency regression, a healthy
+  dependency check from the component on every direct dependency
+  (``missing_dependency_health_evidence``): its failure is its own only if
+  what it depends on was healthy. Both healthy-check rules are time-aware;
+  see **Time** below.
+
+**Time (S11 audit H1).** Each time-aware rule has an *onset*, read only from
+investigator-visible evidence, never from labels. For payment and latency it
+is the earliest observation among the category's own valid signal claims; for
+the database it is the earliest qualifying unhealthy record in the sealed
+store. A claim's observation time is its record's timestamp; for a
+``metric_change`` it is the later snapshot's.
+
+- ``application_latency_regression``: the onset is the earliest valid latency
+  increase. ``payment_service_failure``: the earliest valid own-failure claim
+  (own error log or ``error_rate`` increase). A required healthy dependency
+  check counts only if observed **at or after** the onset; earlier ones are
+  named in the ``missing_dependency_health_evidence`` rejection. A check from
+  before the fault says nothing about the dependency during it. Without any
+  signal claim the diagnosis is already rejected (``missing_category_signal``)
+  and checks are not filtered by time.
+- ``database_connection_exhaustion``: the onset is the earliest record in the
+  sealed store (inside the window) showing the database's readiness, or a
+  dependency check on it, ``unhealthy``. It is read from the store, not the
+  claims, so leaving out an earlier unhealthy record cannot move it later. A
+  valid claim that one of these was ``healthy`` **at or after** the onset is
+  rejected as ``claim_contradicts_diagnosis`` and recorded as a contradiction.
+  A healthy one before the onset is a true observation of the pool before it
+  was exhausted; it stays valid and contradicts nothing. Without a valid
+  unhealthy claim every healthy one contradicts. Database liveness is
+  expected to stay healthy during exhaustion (§3.4) and is never a
+  contradiction, nor part of the onset.
+- ``redis_outage`` keeps its S8 rule unchanged: any claim that the cache, or a
+  dependency check on it, was healthy contradicts (step 7).
 
 Any rejection makes the verdict ``rejected``; nothing invalid is dropped
 silently. A valid evidence ID alone never counts as support.
 """
 
 from collections import defaultdict
+from datetime import datetime
 
 from sentinelops.diagnostics.context import require_store_and_topology
 from sentinelops.domain.claims import (
@@ -54,7 +97,7 @@ from sentinelops.domain.claims import (
     MetricObservationClaim,
     ProposedDiagnosis,
 )
-from sentinelops.domain.enums import HealthCheckType, HealthStatus
+from sentinelops.domain.enums import HealthCheckType, HealthStatus, LogLevel
 from sentinelops.domain.errors import (
     IncompatibleRootCauseComponentError,
     UnknownRootCauseComponentError,
@@ -69,6 +112,7 @@ from sentinelops.domain.investigation import (
     ValidationVerdict,
 )
 from sentinelops.domain.log_event import LogEvent
+from sentinelops.domain.metric_name import MetricName
 from sentinelops.domain.metric_snapshot import MetricSnapshot
 from sentinelops.domain.root_cause import (
     RootCauseCategory,
@@ -87,6 +131,8 @@ _TYPE_FOR_CLAIM: dict[type, type] = {
     MetricChangeClaim: MetricSnapshot,
 }
 _SELF_CHECKS = (HealthCheckType.LIVENESS, HealthCheckType.READINESS)
+_LATENCY_METRICS = (MetricName.LATENCY_P50_MS, MetricName.LATENCY_P99_MS)
+_FAILURE_LEVELS = (LogLevel.ERROR, LogLevel.CRITICAL)
 
 
 class _Rejected(Exception):
@@ -156,6 +202,7 @@ class _Validation:
 
         seen: set[Claim] = set()
         valid: list[Claim] = []
+        valid_index: dict[Claim, int] = {}
         rejected_ids: set[str] = set()
         duplicates = 0
         rejected_claims = 0
@@ -180,6 +227,13 @@ class _Validation:
                 )
             else:
                 valid.append(claim)
+                valid_index[claim] = index
+
+        if component_known and self.category is RootCauseCategory.DATABASE_CONNECTION_EXHAUSTION:
+            for claim in self._database_contradictions(valid, valid_index):
+                valid.remove(claim)
+                rejected_claims += 1
+                rejected_ids.update(claim.evidence_ids())
 
         if not valid:
             self._reject_diagnosis(
@@ -244,24 +298,176 @@ class _Validation:
                 )
 
         elif self.category is RootCauseCategory.APPLICATION_LATENCY_REGRESSION:
-            missing = [
-                edge.target_id
-                for edge in sorted(
-                    self.topology.dependencies_of(self.component), key=lambda e: e.target_id
+            latency_signals = [
+                c
+                for c in valid
+                if type(c) is MetricChangeClaim
+                and c.service_id == self.component
+                and c.metric_name in _LATENCY_METRICS
+                and c.direction is ChangeDirection.INCREASED
+            ]
+            if not latency_signals:
+                self._reject_diagnosis(
+                    RejectionCode.MISSING_CATEGORY_SIGNAL,
+                    f"no valid claim shows the latency of {self.component} increased",
                 )
-                if not any(
-                    c.check_type is HealthCheckType.DEPENDENCY
+            self._require_healthy_dependencies(health, self._onset(latency_signals))
+
+        elif self.category is RootCauseCategory.DATABASE_CONNECTION_EXHAUSTION:
+            if not any(
+                c.status is HealthStatus.UNHEALTHY and self._about_database(c) for c in health
+            ):
+                self._reject_diagnosis(
+                    RejectionCode.MISSING_CATEGORY_SIGNAL,
+                    f"no valid claim shows the readiness of {self.component}, or a dependency "
+                    "check on it, unhealthy",
+                )
+
+        elif self.category is RootCauseCategory.PAYMENT_SERVICE_FAILURE:
+            own_failures = [
+                c
+                for c in valid
+                if (
+                    type(c) is LogObservationClaim
                     and c.service_id == self.component
-                    and c.target_service_id == edge.target_id
-                    and c.status is HealthStatus.HEALTHY
-                    for c in health
+                    and c.level in _FAILURE_LEVELS
+                    and "dependency" not in self.store.get(c.evidence_id).attributes
+                )
+                or (
+                    type(c) is MetricChangeClaim
+                    and c.service_id == self.component
+                    and c.metric_name is MetricName.ERROR_RATE
+                    and c.direction is ChangeDirection.INCREASED
                 )
             ]
-            if missing:
+            if not own_failures:
                 self._reject_diagnosis(
-                    RejectionCode.MISSING_DEPENDENCY_HEALTH_EVIDENCE,
-                    f"no valid healthy dependency check from {self.component} to {missing}",
+                    RejectionCode.MISSING_CATEGORY_SIGNAL,
+                    f"no valid claim shows {self.component} failing on its own (an error log "
+                    "without a dependency attribute, or an error_rate increase)",
                 )
+            self._require_healthy_dependencies(health, self._onset(own_failures))
+
+    def _time(self, claim: Claim) -> datetime:
+        """When the claim's observation was made: its record, or for a metric change the
+        later snapshot (the baseline is before the change by definition)."""
+
+        return self.store.get(claim.evidence_id).timestamp
+
+    def _onset(self, signals: list[Claim]) -> datetime | None:
+        """S11 audit H1: the earliest observation among the category's own valid signal
+        claims. Only submitted claims and their stored records are used; never labels."""
+
+        return min((self._time(c) for c in signals), default=None)
+
+    def _require_healthy_dependencies(
+        self, health: list[HealthObservationClaim], onset: datetime | None
+    ) -> None:
+        """A healthy check from the component on every direct dependency, observed at or
+        after ``onset`` (S11 audit H1: a check from before the fault says nothing about
+        the dependency during it). Without an onset the diagnosis is already rejected
+        for its missing signal, and checks are not filtered by time."""
+
+        def counts(c: HealthObservationClaim) -> bool:
+            return onset is None or self._time(c) >= onset
+
+        missing, stale = [], []
+        for edge in sorted(
+            self.topology.dependencies_of(self.component), key=lambda e: e.target_id
+        ):
+            healthy = [
+                c
+                for c in health
+                if c.check_type is HealthCheckType.DEPENDENCY
+                and c.service_id == self.component
+                and c.target_service_id == edge.target_id
+                and c.status is HealthStatus.HEALTHY
+            ]
+            if not any(counts(c) for c in healthy):
+                missing.append(edge.target_id)
+                stale += [c.evidence_id for c in healthy]
+        if missing:
+            when = f" at or after the onset {onset.isoformat()}" if onset is not None else ""
+            note = f"; checks before the onset do not count: {sorted(stale)}" if stale else ""
+            self.rejections.append(
+                ValidationRejection(
+                    code=RejectionCode.MISSING_DEPENDENCY_HEALTH_EVIDENCE,
+                    message=f"no valid healthy dependency check from {self.component} to "
+                    f"{missing}{when}{note}",
+                    evidence_ids=tuple(sorted(stale)),
+                    claim_index=None,
+                )
+            )
+
+    def _database_onset(self) -> datetime | None:
+        """The earliest unhealthy database readiness or dependency check in the window."""
+
+        return min(
+            (
+                h.timestamp
+                for h in self.store.health_checks
+                if h.status is HealthStatus.UNHEALTHY
+                and self._about_database(h)
+                and self.incident.window_start <= h.timestamp <= self.incident.window_end
+            ),
+            default=None,
+        )
+
+    def _database_contradictions(
+        self, valid: list[Claim], index_of: dict[Claim, int]
+    ) -> list[Claim]:
+        """Valid healthy claims about the database that contradict an exhausted pool.
+
+        The onset is the earliest ``unhealthy`` readiness check of the database, or
+        dependency check on it, **anywhere in the sealed store** inside the window: the
+        same evidence the investigator can query, never labels. It is not taken from the
+        cited claims, so omitting an earlier unhealthy record cannot move it later and
+        let a healthy observation after the real onset pass as pre-fault (S11 audit
+        follow-up). Every cited unhealthy record is in the store, so this onset is never
+        later than one read from the claims: the rule can only be stricter.
+
+        A valid healthy claim contradicts when no valid unhealthy claim is cited (the
+        S11 rule), or when it was observed at or after the onset. A healthy one before
+        the onset is a true observation of the pool before exhaustion; it stays valid.
+        Liveness is not a database signal (§3.4) and plays no part. Each contradicting
+        claim is rejected (``claim_contradicts_diagnosis``) and recorded.
+        """
+
+        about = [c for c in valid if type(c) is HealthObservationClaim and self._about_database(c)]
+        cites_unhealthy = any(c.status is HealthStatus.UNHEALTHY for c in about)
+        onset = self._database_onset()
+        against = [
+            c
+            for c in about
+            if c.status is HealthStatus.HEALTHY
+            and (not cites_unhealthy or onset is None or self._time(c) >= onset)
+        ]
+        for claim in against:
+            index = index_of[claim]
+            self.contradictions.append(
+                Contradiction(
+                    claim_index=index,
+                    claimed_evidence_ids=claim.evidence_ids(),
+                    contradicting_evidence_ids=claim.evidence_ids(),
+                    message=f"the cited observation shows {self.component} healthy",
+                )
+            )
+            self.rejections.append(
+                ValidationRejection(
+                    code=RejectionCode.CLAIM_CONTRADICTS_DIAGNOSIS,
+                    message=f"{claim.evidence_id} shows {self.component} healthy, against an "
+                    "exhausted pool"
+                    + (f" (at or after the onset {onset.isoformat()})" if onset else ""),
+                    evidence_ids=claim.evidence_ids(),
+                    claim_index=index,
+                )
+            )
+        return against
+
+    def _about_database(self, claim: HealthObservationClaim | HealthCheckResult) -> bool:
+        if claim.check_type is HealthCheckType.DEPENDENCY:
+            return claim.target_service_id == self.component
+        return claim.service_id == self.component and claim.check_type is HealthCheckType.READINESS
 
     def _about_component(self, claim: HealthObservationClaim) -> bool:
         if claim.check_type is HealthCheckType.DEPENDENCY:
@@ -324,9 +530,9 @@ class _Validation:
             )
 
         if (
-            self.category is RootCauseCategory.REDIS_OUTAGE
-            and type(claim) is HealthObservationClaim
+            type(claim) is HealthObservationClaim
             and claim.status is HealthStatus.HEALTHY
+            and self.category is RootCauseCategory.REDIS_OUTAGE
             and self._about_component(claim)
         ):
             self.contradictions.append(

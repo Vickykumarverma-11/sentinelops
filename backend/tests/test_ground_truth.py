@@ -342,7 +342,8 @@ def test_root_cause_must_match_the_resolved_category(fields):
         )
 
 
-def test_only_redis_outage_is_supported(fields):
+def test_a_category_needs_its_own_propagation_record(fields):
+    # S11: every category is supported, each with its own record type (ADR-019).
     data = fields["resolved_config"].model_dump(mode="json")
     data.update(
         fault_category="payment_service_failure",
@@ -355,7 +356,9 @@ def test_only_redis_outage_is_supported(fields):
     )
     roles = {**COMPONENT_ROLES, "redis-cache": R.UNAFFECTED, "payment-service": R.ROOT_CAUSE}
 
-    with pytest.raises(ValidationError, match="not supported yet"):
+    with pytest.raises(
+        ValidationError, match="needs a PaymentFailureRecord, got PropagationRecord"
+    ):
         _make(fields, resolved_config=other, root_cause=root, component_roles=roles)
 
 
@@ -621,8 +624,11 @@ def test_only_simulation_modules_import_ground_truth():
         if "sentinelops.simulation.ground_truth" in _imports(path)
     )
 
-    # S6 added simulation/labelling.py; the invariant is the next line.
+    # S6 added simulation/labelling.py, S11 fault_propagation.py; the invariant
+    # is the next line.
     assert importers == [
+        "simulation/fault_labelling.py",
+        "simulation/fault_propagation.py",
         "simulation/labelling.py",
         "simulation/propagation.py",
         "simulation/run.py",

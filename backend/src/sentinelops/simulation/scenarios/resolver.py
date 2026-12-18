@@ -27,8 +27,8 @@ from sentinelops.simulation.scenarios.config import (
     EdgeConfig,
     EdgeConfigs,
     FallbackProtection,
+    FaultParameters,
     ProfileName,
-    RedisOutageFault,
     Resources,
     ScenarioConfigurationError,
     known_profile_name,
@@ -46,8 +46,8 @@ class ResolvedScenarioConfig(BaseModel):
     """The complete configuration a scenario run used.
 
     Every field has a value: all seven edges, the database resources, the
-    fallback protection (disabled unless the scenario enabled it) and, for a
-    ``redis_outage``, the fault with an explicit end time.
+    fallback protection (disabled unless the scenario enabled it) and the
+    fault, if the scenario has one, with an explicit end time.
 
     Direct construction is validated as strictly as resolution: the profile
     must be known, the edges must be exactly E1–E7 with the approved caller,
@@ -64,7 +64,7 @@ class ResolvedScenarioConfig(BaseModel):
     edges: EdgeConfigs
     resources: Resources
     fallback_protection: FallbackProtection
-    fault: RedisOutageFault | None
+    fault: FaultParameters | None
 
     @model_validator(mode="after")
     def _consistent(self) -> Self:
@@ -126,10 +126,10 @@ def resolve_scenario_config(scenario: ScenarioDefinition) -> ResolvedScenarioCon
 
         fault = scenario.fault
         if fault is not None and fault.end_at is None:
-            fault = RedisOutageFault(
-                start_at=fault.start_at,
-                end_at=scenario.window_end,
-                failing_fraction=fault.failing_fraction,
+            # Re-validated through the same model, so every category's fault
+            # gets the same treatment; a redis fault resolves exactly as before.
+            fault = type(fault).model_validate(
+                {**fault.model_dump(), "end_at": scenario.window_end}
             )
 
         return ResolvedScenarioConfig(

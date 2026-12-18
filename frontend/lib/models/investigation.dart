@@ -17,6 +17,7 @@ enum Strategy {
 /// What a run amounts to. Diagnosed is only ever set by the server for a
 /// root cause the deterministic validator accepted.
 enum Verdict {
+  queued('queued', 'Queued'),
   running('running', 'Running'),
   diagnosed('diagnosed', 'Diagnosed'),
   abstained('abstained', 'Abstained'),
@@ -34,6 +35,8 @@ enum Verdict {
     (v) => v.wire == value,
     orElse: () => Verdict.unknown,
   );
+
+  bool get isActive => this == queued || this == running;
 }
 
 class RunBrief {
@@ -42,6 +45,7 @@ class RunBrief {
     required this.strategy,
     required this.status,
     required this.verdict,
+    required this.createdAt,
     required this.startedAt,
     required this.completedAt,
     this.incidentId,
@@ -53,7 +57,8 @@ class RunBrief {
     strategy: Strategy.parse(json.string('strategy')),
     status: json.string('status'),
     verdict: Verdict.parse(json.string('verdict')),
-    startedAt: json.dateTime('started_at'),
+    createdAt: json.dateTime('created_at'),
+    startedAt: json.dateTimeOrNull('started_at'),
     completedAt: json.dateTimeOrNull('completed_at'),
     incidentId: json.stringOrNull('incident_id'),
     investigator: json.stringOrNull('investigator'),
@@ -63,7 +68,8 @@ class RunBrief {
   final Strategy strategy;
   final String status;
   final Verdict verdict;
-  final DateTime startedAt;
+  final DateTime createdAt;
+  final DateTime? startedAt; // null while queued
   final DateTime? completedAt;
   final String? incidentId; // set in run lists
   final String? investigator;
@@ -143,6 +149,28 @@ class ModelInfo {
   final String name;
 }
 
+/// Counts of what a run has recorded so far (no content).
+class RunProgress {
+  const RunProgress({required this.toolCalls, required this.modelTurns});
+
+  factory RunProgress.fromJson(JsonReader json) => RunProgress(
+    toolCalls: json.integer('tool_calls'),
+    modelTurns: json.integer('model_turns'),
+  );
+
+  final int toolCalls;
+  final int modelTurns;
+
+  @override
+  bool operator ==(Object other) =>
+      other is RunProgress &&
+      other.toolCalls == toolCalls &&
+      other.modelTurns == modelTurns;
+
+  @override
+  int get hashCode => Object.hash(toolCalls, modelTurns);
+}
+
 class InvestigationRun {
   const InvestigationRun({
     required this.runId,
@@ -152,9 +180,14 @@ class InvestigationRun {
     required this.investigationId,
     required this.status,
     required this.verdict,
+    required this.terminal,
+    required this.createdAt,
     required this.startedAt,
     required this.completedAt,
     required this.durationMs,
+    required this.elapsedMs,
+    required this.pollAfterMs,
+    required this.progress,
     required this.outcome,
     required this.diagnosis,
     required this.confidence,
@@ -166,6 +199,7 @@ class InvestigationRun {
     required this.error,
     required this.model,
     required this.traceAvailable,
+    required this.traceComplete,
   });
 
   factory InvestigationRun.fromJson(JsonReader json) {
@@ -185,9 +219,14 @@ class InvestigationRun {
       investigationId: json.stringOrNull('investigation_id'),
       status: json.string('status'),
       verdict: Verdict.parse(json.string('verdict')),
-      startedAt: json.dateTime('started_at'),
+      terminal: json.boolean('terminal'),
+      createdAt: json.dateTime('created_at'),
+      startedAt: json.dateTimeOrNull('started_at'),
       completedAt: json.dateTimeOrNull('completed_at'),
       durationMs: json.numberOrNull('duration_ms'),
+      elapsedMs: json.numberOrNull('elapsed_ms'),
+      pollAfterMs: json.numberOrNull('poll_after_ms')?.round(),
+      progress: RunProgress.fromJson(json.object('progress')),
       outcome: outcome,
       diagnosis: diagnosis == null ? null : Diagnosis.fromJson(diagnosis),
       confidence: json.has('confidence')
@@ -203,6 +242,7 @@ class InvestigationRun {
           ? ModelInfo.fromJson(json.object('model'))
           : null,
       traceAvailable: json.boolean('trace_available'),
+      traceComplete: json.boolean('trace_complete'),
     );
   }
 
@@ -213,9 +253,20 @@ class InvestigationRun {
   final String? investigationId;
   final String status;
   final Verdict verdict;
-  final DateTime startedAt;
+
+  /// Completed or error: the server will not change this run again.
+  final bool terminal;
+  final DateTime createdAt;
+  final DateTime? startedAt; // null while queued
   final DateTime? completedAt;
   final double? durationMs;
+
+  /// Server-measured time since the start (the duration once terminal).
+  final double? elapsedMs;
+
+  /// The server's suggested wait before the next poll; null when terminal.
+  final int? pollAfterMs;
+  final RunProgress progress;
   final String? outcome;
   final Diagnosis? diagnosis;
   final Confidence? confidence;
@@ -227,4 +278,7 @@ class InvestigationRun {
   final RunError? error;
   final ModelInfo? model;
   final bool traceAvailable;
+
+  /// The full trace of a completed run (otherwise partial, or none).
+  final bool traceComplete;
 }

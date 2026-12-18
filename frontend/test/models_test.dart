@@ -12,7 +12,7 @@ void main() {
     test('parses an available model', () {
       final health = Health.fromJson(fixtureReader('health'));
       expect(health.ok, isTrue);
-      expect(health.incidentsLoaded, 1);
+      expect(health.incidentsLoaded, 4); // S11: four scenarios
       expect(health.model.available, isTrue);
     });
 
@@ -26,8 +26,14 @@ void main() {
   group('incidents', () {
     test('parses the incident list and strategies', () {
       final list = IncidentList.fromJson(fixtureReader('incidents'));
-      expect(list.incidents, hasLength(1));
-      final incident = list.incidents.single;
+      // S11: every exported scenario's incident, in the API's order.
+      expect(list.incidents.map((i) => i.incidentId), [
+        'INC-012104',
+        'INC-1D23BF',
+        'INC-4C4B7E',
+        'INC-AB4B24',
+      ]);
+      final incident = list.incidents.last;
       expect(incident.incidentId, 'INC-AB4B24');
       expect(incident.severity, 'sev3');
       expect(incident.detectedAt, DateTime.utc(2026, 12, 3, 10, 35));
@@ -42,7 +48,8 @@ void main() {
 
     test('a never-investigated incident has no latest run', () {
       final list = IncidentList.fromJson(fixtureReader('incidents_empty'));
-      expect(list.incidents.single.latestRun, isNull);
+      expect(list.incidents, hasLength(4));
+      expect(list.incidents.every((i) => i.latestRun == null), isTrue);
     });
 
     test('parses the incident detail and evidence summary', () {

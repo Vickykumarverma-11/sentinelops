@@ -4172,3 +4172,171 @@ Other backend changes:
 - Synchronous AI runs hold an HTTP request for minutes. No cancellation.
 - The incident lifecycle status is not advanced by runs.
 - No authentication: local development only, loopback CORS.
+
+---
+
+## 2026-12-18 — S10.1: Asynchronous runs, recovery and browser E2E
+
+**State found:** `main` at `9d59cdf` ("feat: build SentinelOps web dashboard
+and API"), clean.
+
+**Audit findings (before changes):**
+- `POST /investigations` ran the investigator in the request thread and
+  blocked for the whole run (about 151 s for AI). The client timeout was
+  20 minutes.
+- Concurrency was a non-blocking in-memory AI lock (409); rules runs had
+  no bound.
+- SQLite used one connection per operation (thread-safe) with the rollback
+  journal.
+- A crash inside the graph lost all recorded steps (BUG-008, reproduced).
+- There was no `queued` state and no shutdown marking.
+- The Flutter app had no URL routes (a refresh went to the dashboard) and
+  no idempotency.
+- No Selenium, Playwright or chromedriver was installed. Chrome and
+  `websockets` 17.4 were.
+
+**Backend changes:**
+- `investigation/investigator.py`: `on_progress` callback and
+  `InvestigationProgress` (graph `stream`, same execution as `invoke`).
+- `api/repository.py`, schema v2:
+  - lifecycle transitions with `InvalidTransitionError`;
+  - `PartialTrace`, `record_progress`;
+  - request keys, `outcome_reason`;
+  - WAL and `busy_timeout`;
+  - v1→v2 migration;
+  - `interrupt_unfinished`.
+- `api/service.py`: `submit` with a submit lock, slot reservation,
+  `Idempotency-Key`, daemon worker threads, best-effort progress writes,
+  `shutdown`, `wait_idle`.
+- `api/schemas.py`, `views.py`: `queued` status and verdict, `terminal`,
+  `created_at`, `updated_at`, `elapsed_ms`, `poll_after_ms`, `progress`,
+  `trace_complete`; partial `TraceView` with `run_error`; API 0.2.0.
+- `api/routes.py`: POST returns 202 (or 200 for a repeated key) and 409,
+  422 or 503. The trace endpoint serves partial traces.
+- `api/app.py`: the lifespan exit calls `shutdown()`; CORS allows the
+  `Idempotency-Key` header.
+
+**Frontend changes:**
+- `core/routes.dart`: named routes `/incidents/INC-…` and
+  `/investigations/RUN-…`.
+- `features/investigation/run_monitor.dart`: polling, backoff, terminal
+  stop, ticking elapsed time.
+- `features/incident/investigation_launcher.dart`: one key per action,
+  reused only after a lost answer.
+- Result progress card, partial-trace notice, connection banner,
+  active-run button.
+- `widgets/common.dart`: semantics labels for `InfoRow` and `ReadableText`.
+
+**Live results:**
+- Browser rules run: diagnosed `redis_outage` / `redis-cache`, 8 ms on
+  the server, 0.29 s from click to result.
+- Browser AI run: `abstained / insufficient_evidence`, 151239 ms, 15 tool
+  calls (3 refused), 5 model turns.
+- Second AI run (performance script): abstained, 140242 ms.
+- Live SIGINT during an AI run: the run was marked `interrupted`, its
+  12-step partial trace kept, and the process exited in about 4 s.
+
+## 2026-12-19 — S11: Multi-fault deterministic simulation
+
+**State found:** `main` at `9d59cdf`, with the S10.1 work uncommitted. That
+work was preserved.
+
+**Why the database fixture could not be simulated** (inspection, before
+changes):
+1. `validate_fault_settings` accepted fault parameters for `redis_outage`
+   only, so the fixture carried none.
+2. `compute_redis_outage_propagation` raised for every other category.
+3. The redis health planner rejected database utilisation ≥ 1.0.
+4. The redis log planner rejected `error_rate` effects.
+5. `PropagationRecord`, `GroundTruth` and labelling were redis-only.
+
+**Simulation changes:**
+- `scenarios/config.py`, `models.py`, `resolver.py`: `_TimedFault` and three
+  fault models with disjoint fields; `FAULT_MODEL_BY_CATEGORY`; an open
+  `end_at` resolves to `window_end`.
+- `fault_propagation.py` (new): exact `Fraction` effects, log streams,
+  change events and the hidden record.
+  - Database: working = max − leaked; failure share = 1 − working ÷ demand.
+    Caller failure shares are combined over independent edges.
+  - Latency: the added latency is weighted by RPC request share up the
+    callers. A p99 that reaches a caller's timeout is refused.
+  - Payment: the error fraction on `payment-service`, and `order-service`
+    errors through edge E1.
+- `log_specs/streams.py` (new): stream logs (first-N individual events plus
+  summaries, then recovery) and piecewise background summaries. An effect
+  boundary inside a 300 s interval is refused.
+- `health_specs/observed.py` (new): `health-profile-v1`; health is derived
+  from observed values only.
+- `ground_truth.py`: `ServiceImpact`, three records, category ↔ record
+  consistency checks.
+- `fault_labelling.py` (new): the 8-rule role policy.
+- `run.py`: `simulate_fault_scenario`, and the `simulate_scenario`
+  dispatcher, with redis going to the unchanged path.
+- Fixtures: the database fault (72 leaked connections from 10:20), and new
+  latency (seed 7310) and payment (seed 3301) scenarios.
+
+**Diagnostics:**
+- `validator.py`: category rules for the three new categories; BUG-014.
+- `fault_rules.py`, `fault_evaluation.py` (new): R7–R22, a per-run request
+  memo, `FaultCandidate`, `arbitrate`.
+- `investigator.py`: `_assess_other_categories` runs only when no cache
+  anchors. `_conclude` takes the group total and rule IDs; the redis text is
+  unchanged.
+- `candidates.py`: `_collect` and `_fault_bundle`.
+- `domain/investigation.py`: `SignalGroup` gains seven groups;
+  `competing_candidates`.
+- `investigation/graph.py`: per-category confidence basis from the bundle
+  facts, the tie text, and the no-candidate message.
+
+**Product:**
+- `scripts/export_incidents.py` uses `simulate_scenario`; four stores were
+  exported.
+- The API strategy description was updated.
+- Flutter fixtures were recaptured and three test files updated.
+
+**Evaluation:**
+- `scripts/s11_multi_fault_matrix.py` (new).
+- A leak-check bug in the first version counted the harness's own
+  `scenario` label. It was fixed, and the flags were recomputed from the
+  stored data.
+- A category policy-note prompt experiment was measured and reverted.
+
+**Verified:**
+- Python: 3763 passed.
+- Ruff: check and format clean.
+- Flutter: 68 passed; `flutter analyze` clean.
+- Export: `--check` is up to date.
+- `git diff --check`: clean.
+
+## 2026-12-19 — S11 audit corrections
+
+- `diagnostics/validator.py` (BUG-015):
+  - `_onset`: the earliest observation among the category's valid signal
+    claims (a metric change's later snapshot), from claims and stored
+    records only.
+  - `_require_healthy_dependencies(health, onset)`: counts a healthy
+    dependency check only at or after the onset; stale ones are named in
+    the rejection's evidence IDs.
+  - `_database_contradictions`: moved out of the per-claim step (which needs
+    the onset of all claims); a healthy database claim at or after the
+    earliest valid unhealthy one is rejected as `claim_contradicts_diagnosis`
+    with a contradiction; earlier ones stay valid. Redis's per-claim rule is
+    unchanged.
+- `diagnostics/investigator.py`: docstring names R7–R22, not D/P/L.
+- Tests: `test_validator_temporal.py` (new, 8);
+  `test_multi_fault_diagnostics.py` (+6, pins relaxed).
+- Docs: ADR-019, `MULTI_FAULT_SIMULATION.md` §6.1, §8, §9.3, §9.4, §9.6;
+  BUG-015; INTERVIEW_NOTES, TEST_RESULTS, DAILY_PROGRESS.
+
+**Verified:**
+- Python: 3777 passed.
+- Ruff: check and format clean.
+- Flutter: 68 passed; analyze and `dart format` clean.
+- Export: `--check` up to date.
+- `git diff --check`: clean.
+
+- **Follow-up:** `validator._database_onset` reads the earliest unhealthy
+  database readiness or dependency record in the sealed store (window
+  bounded); `_database_contradictions` uses it instead of the cited claims.
+  A valid unhealthy claim is still required for the pre-onset exemption.
+  Python: 3781 passed.

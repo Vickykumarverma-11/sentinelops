@@ -154,3 +154,74 @@ model.
   obeying it, instead of exempting itself.
 - Capturing UI fixtures from the real API, and validating them in the
   backend suite, gives contract tests in both directions at almost no cost.
+
+---
+
+## 2026-12-18 — S10.1: Long-running runs without a job queue
+
+### Challenge
+
+- **Survive long runs.** A 2.5-minute local-model run had to survive client
+  timeouts, browser refreshes, crashes and restarts. Redis, Celery and any
+  second service were excluded.
+- **Prove it in a browser.** This had to be shown in a real browser with no
+  Selenium or Playwright installed.
+
+### Solution
+
+- **SQLite as the state machine.** Each transition is one conditional
+  UPDATE, and `completed` is written only together with the result. Worker
+  threads do the work.
+- **Honest durability.** Accepted runs, results and partial traces are
+  durable; in-flight execution is not. Shutdown and startup record
+  `interrupted` instead of pretending to resume.
+- **Partial traces without touching the graph.** `stream()` is what
+  `invoke()` runs, so a progress callback adds observability without
+  changing behaviour. A test proves the result is identical with a failing
+  callback.
+- **Browser E2E with what was installed.** Chrome's DevTools Protocol over
+  `websockets`, Flutter's semantics DOM to find widgets, and real
+  `Input.dispatchMouseEvent` clicks and wheel scrolls.
+
+### Lessons
+
+- **Thread-pool exit semantics matter.** `ThreadPoolExecutor` joins its
+  threads at exit, so a model call would have blocked Ctrl-C. Daemon
+  threads, together with database-side interruption, give a prompt and
+  honest shutdown (about 4 s, verified live).
+- **Test the accessibility tree.** The browser test found that selectable
+  values were invisible to screen readers (BUG-011). Widget tests could
+  not show it, because they read the widget tree, not the accessibility
+  tree.
+
+## 2026-12-19 — S11: Three new fault categories without moving a redis byte
+
+### Challenge
+
+- **Five blocking layers.** The database scenario was blocked in
+  validation, propagation, health, logs and labelling, and each layer had
+  redis-specific semantics.
+- **Pinned redis bytes.** The redis store and its GroundTruth fingerprints
+  were pinned and had to stay byte-identical.
+- **Anchors fire on victims too.** In the database incident, inventory's
+  p99 and payment's error rate rise as well, so "the first candidate whose
+  anchor fires" would be wrong.
+
+### Solution
+
+- **A parallel path, not a refactor.** `simulate_scenario` dispatches redis
+  to the untouched code. The other categories share one new path: exact
+  propagation, stream logs and health derived from observed values.
+- **Refuse rather than clamp.** A leak that doesn't exhaust the pool, a
+  regression reaching a caller's timeout, or an effect off the 300 s grid
+  raises an error with a specific message.
+- **Arbitrate on corroboration.** Each rule family must survive its own
+  contradictions, and only a single candidate the rules propose is
+  diagnosed. On the database store, R22 (errors rose too) and R14/R15
+  (only attributed errors; its own database check fails) eliminate the
+  victims.
+- **Measure before keeping a prompt change.** A policy note that looked
+  helpful produced no accepted diagnosis, so it was reverted.
+- **Debug a leak alarm before believing it.** Every AI run was flagged
+  "leaked". The trace showed the harness's own scenario label tripping its
+  own check: a harness bug, not an isolation failure.

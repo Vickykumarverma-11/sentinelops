@@ -100,27 +100,37 @@ void main() {
     test('reads every resource through typed models', () async {
       final repository = FakeApi().repository();
       expect((await repository.health()).model.name, 'scripted-double');
-      expect((await repository.incidents()).incidents, hasLength(1));
+      expect((await repository.incidents()).incidents, hasLength(4));
       expect(
         (await repository.incident('INC-AB4B24')).incident.title,
         isNotEmpty,
       );
       expect(await repository.recentRuns(), hasLength(2));
-      final run = await repository.startInvestigation(
+      final accepted = await repository.startInvestigation(
         'INC-AB4B24',
         Strategy.rules,
+        requestKey: 'key-00000001',
       );
+      expect(accepted.verdict, Verdict.queued);
+      expect(accepted.terminal, isFalse);
+      final run = await repository.investigation(accepted.runId);
       expect(run.verdict, Verdict.diagnosed);
       expect((await repository.trace(run.runId)).events, isNotEmpty);
     });
 
-    test('sends the strategy on the wire', () async {
+    test('sends the strategy and the idempotency key on the wire', () async {
       final api = FakeApi();
-      await api.repository().startInvestigation('INC-AB4B24', Strategy.ai);
-      expect(jsonDecode(api.requests.single.body), {
+      await api.repository().startInvestigation(
+        'INC-AB4B24',
+        Strategy.ai,
+        requestKey: 'key-00000002',
+      );
+      final request = api.requests.single;
+      expect(jsonDecode(request.body), {
         'incident_id': 'INC-AB4B24',
         'strategy': 'ai',
       });
+      expect(request.headers['Idempotency-Key'], 'key-00000002');
     });
 
     test(

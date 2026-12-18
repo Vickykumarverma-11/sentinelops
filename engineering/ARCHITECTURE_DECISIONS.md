@@ -26,7 +26,9 @@ Planned investigator: [`docs/architecture/AI_INVESTIGATOR.md`](../docs/architect
 | 014 | Redis outage log planning; observable/hidden run boundary (M8.2) | **Accepted** (2026-12-12) · implemented, not committed |
 | 015 | Health-check evidence for the redis outage; `service_id` clarification; partial outages deferred (M8.3) | **Accepted** (2026-12-12) · implemented, not committed |
 | 016 | Rules-guided AI investigation (S9.2) | Proposed · implemented and committed (`9f5a65c`) |
-| 017 | Local HTTP API, SQLite run store and Flutter Web dashboard (S10) | Proposed · implemented, not committed |
+| 017 | Local HTTP API, SQLite run store and Flutter Web dashboard (S10) | Proposed · implemented, committed (`9d59cdf`); §3 superseded by ADR-018 |
+| 018 | Asynchronous investigation runs: SQLite lifecycle, in-process workers, polling (S10.1) | Proposed · implemented, not committed |
+| 019 | Multi-fault deterministic simulation and rule families R7–R22 (S11) | Proposed · implemented, not committed |
 
 ---
 
@@ -1066,3 +1068,219 @@ ScenarioRegistry provides register_many() to validate an entire batch, detect du
   - The incident `status` shown is the store's (`open`). The incident
     lifecycle is not advanced by runs; the latest run's verdict is shown
     beside it.
+
+---
+
+## ADR-018: Asynchronous investigation runs: SQLite lifecycle, in-process workers, polling (S10.1)
+
+- **Status:** **Proposed** (2026-12-18). Implemented, not committed, pending
+  developer review. Supersedes ADR-017 §3 (synchronous execution).
+- **Context:** S10 ran each investigation inside the `POST` request. An AI
+  run held the HTTP request for about 151 s. The S10.1 audit found six
+  problems with that:
+  - A client timeout or a closed tab lost the run ID; the client had none
+    until the POST returned.
+  - Nothing was persisted between start and end, so there was no progress
+    and no partial trace.
+  - An unexpected exception escaped `graph.invoke()`, and every recorded
+    step was lost.
+  - A browser refresh lost the open run, because the dashboard had no URL
+    routes.
+  - There was no idempotency, so a retried POST created a second run.
+  - The SQLite database used the rollback journal, so readers and the
+    writer blocked each other.
+- **Decision:**
+  1. **SQLite is the source of truth for run state.** The lifecycle is
+     `queued → running → completed | error`. Every transition is one
+     conditional `UPDATE … WHERE status IN (…)`; anything else raises
+     `InvalidTransitionError` and changes nothing. `completed` is set only
+     by the UPDATE that writes the result and the trace. CHECK constraints
+     repeat these rules.
+  2. **The POST only accepts.** It persists a `queued` run and returns 202
+     at once. Daemon worker threads in the API process execute the run, and
+     clients poll `GET /investigations/{run_id}` using `poll_after_ms`. The
+     run view adds `terminal`, `created_at`, `updated_at`, `elapsed_ms`,
+     `progress` and `trace_complete`, and `started_at` becomes nullable.
+  3. **Partial traces.** `investigate_with_model` gained an optional
+     `on_progress` callback. It streams the graph, the same execution that
+     `invoke()` performs, and reports domain trace objects only: steps,
+     model turns, candidate analysis, reviews and settings. A failing
+     callback is logged and ignored. The API persists a `PartialTrace` after
+     every graph step that recorded something new. An error run keeps it,
+     and the trace endpoint serves it with `complete: false` and a closing
+     `run_error` event.
+  4. **Bounds.** One AI run at a time is reserved in memory before the row
+     exists; a second request gets 409. Rules runs use 4 concurrent workers,
+     and up to 32 may be queued or running. Rules runs never wait for AI.
+  5. **Idempotency.** An optional `Idempotency-Key` header is stored as a
+     `UNIQUE` column. A repeated key returns the original run (200); the
+     same key for a different request gets 409. A process lock serialises
+     the key check, the slot reservation and the insert, so racing requests
+     with one key all receive the same run.
+  6. **Shutdown and recovery.** The lifespan exit marks queued and running
+     runs `error / interrupted`, partial traces kept, and refuses new runs
+     (503). Startup does the same for a killed process. Workers are daemon
+     threads, so they never delay process exit, and their late writes are
+     refused.
+  7. **SQLite settings.** WAL journal mode and `busy_timeout` = 10 s, with
+     one connection per operation.
+  8. **Migration.** Schema v2 adds `created_at`, `updated_at`,
+     `request_key`, `outcome_reason`, `partial_json` and the progress
+     counters. A v1 database is rebuilt in one transaction, runs kept.
+  9. **Dashboard.**
+     - Named routes put the run in the URL (`#/investigations/RUN-…`), so a
+       refresh reopens it.
+     - `RunMonitor` polls with the server's interval, backs off
+       exponentially on network or 5xx errors (keeping the last run on
+       screen), and stops at a terminal state or a 4xx.
+     - The launcher sends one random key per click and reuses it only for a
+       retry after a lost answer.
+- **Recovery guarantees and limits:**
+  - **Durable:**
+    - accepted runs;
+    - every transition;
+    - results and traces;
+    - partial traces, up to the last graph step.
+  - **Not durable:** in-flight execution. A restart never resumes a run; it
+    records the run as interrupted.
+  - **No cancellation:** a running investigation cannot be cancelled, and
+    the Ollama request is not aborted at shutdown; it ends with the process.
+  - **Single process:** the concurrency bounds and the idempotency lock hold
+    within one API process. Two API processes on one database are not
+    supported, though the UNIQUE key still prevents duplicate rows.
+- **Alternatives considered:**
+  - **Keep synchronous with a longer timeout:** this fixes neither refresh
+    nor crash safety.
+  - **Server-sent events or WebSockets:** polling every 2 s is enough for
+    one local user and needs no new protocol.
+  - **A SQLite-polled job table with a separate worker process:** it is
+    durable across API restarts, but it adds a second process to run and
+    supervise, and resuming a half-finished LLM run is not meaningful.
+    Recording it as interrupted is honest.
+  - **Celery, Redis or RQ:** excluded by the constraints.
+  - **`ThreadPoolExecutor`:** its threads are joined at interpreter exit, so
+    a 150 s model call would block shutdown.
+- **Consequences:**
+  - `POST /investigations` changed from 201 with the finished run to 202
+    with a queued run, and the API version moved to 0.2.0. The only client,
+    the dashboard, was updated in the same change, and the fixtures were
+    recaptured.
+  - Run lists and run details now derive the verdict from the same columns
+    (BUG-009).
+
+## ADR-019: Multi-fault deterministic simulation and rule families R7–R22 (S11)
+
+- **Status:** **Proposed** (2026-12-19). Implemented, not committed, pending
+  developer review. Design document:
+  `docs/architecture/MULTI_FAULT_SIMULATION.md`.
+- **Context:** Only `redis_outage` could be simulated. The database fixture
+  existed but was blocked by five layers: fault validation, propagation,
+  health planning, log planning and the redis-only `PropagationRecord` and
+  labelling. `rules-v1` abstained on every other category. The dashboard
+  could show only one incident.
+- **Decision:**
+  1. **Leave the redis path alone.** `simulate_cache_outage`, its planners,
+     its `PropagationRecord`, labelling and rules R1–R6 are unchanged. The
+     store fingerprint `3dd2dd35…` and the GroundTruth fingerprint
+     `aa377431…` are still pinned and pass. A new `simulate_scenario`
+     dispatcher sends redis to the old path and everything else to
+     `simulate_fault_scenario`.
+  2. **Add one shared fault path for the other three categories.**
+     - **Faults:** typed fault parameters, one per category, with disjoint
+       fields: `DatabaseExhaustionFault`, `LatencyRegressionFault` and
+       `PaymentFailureFault`.
+     - **Propagation:** `fault_propagation.py` computes exact (`Fraction`)
+       metric effects, log streams and a hidden record. Unsupported
+       configurations are refused, never clamped: a leak that does not
+       exhaust the pool, a regression that would reach a caller's timeout, a
+       component of the wrong kind, or an effect off the sampling grid.
+     - **Generators:** a stream log planner (`log_specs/streams.py`) and a
+       health planner driven by observed values (`health_specs/observed.py`,
+       named profile `health-profile-v1`) feed the existing generic
+       generators.
+  3. **Hidden records, one per category.** These are
+     `DatabaseExhaustionRecord`, `LatencyRegressionRecord` and
+     `PaymentFailureRecord`, each carrying per-service `impacts`.
+     `GroundTruth` checks the record type against the category, the
+     record's root against the root cause, and the propagated component
+     roles against the keys of `impacts`.
+  4. **Evidence roles** come from a policy of 8 rules in `fault_labelling.py`.
+     Records are matched to the planned streams and effects, never to
+     message text.
+  5. **Rules R7–R22, three families:**
+     - R7–R12: database (anchor R7, readiness repeatedly unhealthy);
+     - R13–R17: payment (anchor R13, own `error_rate` ≥ 2× its first value
+       in the window);
+     - R18–R22: latency (anchor R18, own p99 ≥ 2× its first value in the
+       window).
+
+     They run only when no cache anchors. Arbitration: exactly one
+     candidate the rules propose is validated and concluded; more than one
+     means `contradictory_evidence`; none means abstaining. Each family has
+     its own five signal groups. R1–R6, `rules.decide` and
+     `rules.SIGNAL_GROUPS` are unchanged.
+  6. **Validator.**
+     - `application_latency_regression` now also needs a valid latency
+       increase on the component (BUG-014).
+     - `database_connection_exhaustion` needs the database's readiness, or
+       a dependency check on the database, to be unhealthy.
+     - `payment_service_failure` needs an own-failure claim (an error log
+       without a `dependency` attribute, or an `error_rate` increase) plus
+       healthy dependency checks.
+     - A healthy readiness check or dependency check on the database
+       contradicts an exhaustion diagnosis.
+     - **Time-aware (audit, BUG-015).** Onsets come only from
+       investigator-visible evidence, never labels. Payment and latency
+       count healthy dependency checks only at or after the earliest
+       observation among their own valid signal claims. For the database
+       the onset is
+       the earliest unhealthy readiness or dependency record in the sealed
+       store, so omitting records cannot move it; a healthy database claim
+       contradicts at or after it and stays valid before it. Redis is
+       unchanged.
+  7. **AI (`graph-v2`).**
+     - **Candidates:** the bundles also list the anchored database, payment
+       and latency candidates, only when no cache anchors.
+     - **Competing:** "competing" means more than one anchored redis
+       candidate, or more than one other candidate the rules propose. Those
+       anchors also fire on components that only suffer the fault, so an
+       anchor alone is not a tie.
+     - **Prompt unchanged.** The guided prompt and task message are
+       byte-identical to S9.2's. An experiment added the validator's public
+       acceptance rule for each non-redis candidate category to the task
+       message. It produced 0 accepted diagnoses in 12 runs, the same as
+       without it, and on the latency incident it moved the failure from
+       the validator to claim construction (the model asserted "healthy"
+       for checks that read "degraded"). It was reverted. The record is
+       `evaluation/reports/s11_policy_note_experiment.json`.
+- **Alternatives considered:**
+  - **Generalise the redis planners in place:** this risks the pinned redis
+    bytes, and the redis log and health planners encode cache-specific
+    semantics.
+  - **Let R1–R6 assess every component:** the cache rules would then be
+    forced onto unrelated categories, which the S11 brief forbids.
+  - **Diagnose the first anchored candidate:** on the database store the
+    latency and payment anchors fire too, and only corroboration tells them
+    apart.
+- **Consequences:**
+  - The catalog has four incidents. The API needed no change beyond the
+    rules description text, and Flutter none beyond its fixtures and tests.
+  - The S11 rules and scenarios were designed together. The rules are
+    therefore tuned to these four incidents, which is not evidence that
+    they generalise.
+  - **Deferred audit findings** (details in `MULTI_FAULT_SIMULATION.md` §8):
+    - **M1, detection sensitivity:** anchors compare with the first value in
+      the window at 2×, so small regressions on high-baseline services, and
+      faults already present at the first sample, are abstained on (37
+      probes: no wrong diagnosis). R20 relies on a change marker the
+      simulator always emits. No held-out scenarios exist.
+    - **M2, precision metric:** it counts required healthy checks and
+      metric baselines as background, so it is not a correctness measure;
+      exculpatory evidence needs its own measure.
+    - **M4, API (S10.1):** a failed completion write leaves the run
+      `running` until restart recovery.
+  - The validator's acceptance of the S11 categories was not exercised by
+    any AI run (0 of 12 accepted, none wrong proposed); its soundness rests
+    on its unit and regression tests.
+  - `scripts/s11_multi_fault_matrix.py` reproduces the rules-versus-AI
+    comparison (`evaluation/reports/s11_multi_fault_matrix.json`).

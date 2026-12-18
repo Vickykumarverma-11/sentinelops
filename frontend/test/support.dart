@@ -21,6 +21,12 @@ JsonReader fixtureReader(String name) => JsonReader(fixture(name));
 
 String runIdOf(String name) => fixtureReader(name).string('run_id');
 
+/// A fixture with its `run_id` replaced: the state a run of [runId] reaches,
+/// for example a running run that later completes.
+Map<String, Object?> fixtureAs(String name, String runId) =>
+    Map<String, Object?>.of(fixture(name)! as Map<String, Object?>)
+      ..['run_id'] = runId;
+
 /// An in-memory API backed by the fixtures. Override any route with [routes];
 /// every request is recorded in [requests].
 class FakeApi {
@@ -46,6 +52,8 @@ class FakeApi {
       'run_rejected',
       'run_abstained',
       'run_model_unavailable',
+      'run_running',
+      'run_crashed',
     ])
       runIdOf(name): name,
   };
@@ -53,6 +61,8 @@ class FakeApi {
     runIdOf('run_rules'): 'trace_rules',
     runIdOf('run_ai'): 'trace_ai',
     runIdOf('run_rejected'): 'trace_rejected',
+    runIdOf('run_running'): 'trace_partial',
+    runIdOf('run_crashed'): 'trace_crashed',
   };
 
   Future<http.Response> handle(http.Request request) async {
@@ -68,8 +78,9 @@ class FakeApi {
     };
     if (fixed[key] case final name?) return file(name);
     if (key == 'POST /api/v1/investigations') {
+      // As the server answers: the accepted run (202), before any work.
       final body = jsonDecode(request.body) as Map<String, dynamic>;
-      return file(body['strategy'] == 'ai' ? 'run_ai' : 'run_rules', 201);
+      return file(body['strategy'] == 'ai' ? 'run_running' : 'run_queued', 202);
     }
     final name = switch (request.url.pathSegments) {
       ['api', 'v1', 'investigations', final id] => _runs[id],

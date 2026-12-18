@@ -1,0 +1,199 @@
+{
+  "incident": {
+    "incident_id": "INC-AB4B24",
+    "title": "Elevated response times on order-service",
+    "severity": "sev3",
+    "status": "open",
+    "reported_service_id": "order-service",
+    "detected_at": "2026-12-03T10:35:00Z",
+    "window_start": "2026-12-03T10:00:00Z",
+    "window_end": "2026-12-03T12:00:00Z",
+    "available_strategies": [
+      "rules",
+      "ai"
+    ],
+    "latest_run": {
+      "run_id": "RUN-D3BB4DFD7426F8E4",
+      "strategy": "ai",
+      "status": "running",
+      "verdict": "running",
+      "created_at": "2026-12-18T17:15:32.863768Z",
+      "started_at": "2026-12-18T17:15:32.865228Z",
+      "completed_at": null
+    }
+  },
+  "evidence": {
+    "counts": {
+      "metric_snapshots": 100,
+      "log_events": 128,
+      "health_checks": 425,
+      "total": 653
+    },
+    "by_service": [
+      {
+        "service_id": "database",
+        "display_name": "Database",
+        "kind": "database",
+        "metric_snapshots": 25,
+        "log_events": 0,
+        "health_checks": 50
+      },
+      {
+        "service_id": "inventory-service",
+        "display_name": "Inventory Service",
+        "kind": "application",
+        "metric_snapshots": 25,
+        "log_events": 52,
+        "health_checks": 100
+      },
+      {
+        "service_id": "order-service",
+        "display_name": "Order Service",
+        "kind": "application",
+        "metric_snapshots": 25,
+        "log_events": 52,
+        "health_checks": 150
+      },
+      {
+        "service_id": "payment-service",
+        "display_name": "Payment Service",
+        "kind": "application",
+        "metric_snapshots": 25,
+        "log_events": 24,
+        "health_checks": 75
+      },
+      {
+        "service_id": "redis-cache",
+        "display_name": "Redis",
+        "kind": "cache",
+        "metric_snapshots": 0,
+        "log_events": 0,
+        "health_checks": 50
+      }
+    ],
+    "log_levels": [
+      {
+        "level": "debug",
+        "count": 0
+      },
+      {
+        "level": "info",
+        "count": 72
+      },
+      {
+        "level": "warning",
+        "count": 56
+      },
+      {
+        "level": "error",
+        "count": 0
+      },
+      {
+        "level": "critical",
+        "count": 0
+      }
+    ],
+    "first_observed_at": "2026-12-03T10:00:00Z",
+    "last_observed_at": "2026-12-03T12:00:00Z"
+  },
+  "topology": {
+    "services": [
+      {
+        "service_id": "database",
+        "display_name": "Database",
+        "kind": "database"
+      },
+      {
+        "service_id": "inventory-service",
+        "display_name": "Inventory Service",
+        "kind": "application"
+      },
+      {
+        "service_id": "order-service",
+        "display_name": "Order Service",
+        "kind": "application"
+      },
+      {
+        "service_id": "payment-service",
+        "display_name": "Payment Service",
+        "kind": "application"
+      },
+      {
+        "service_id": "redis-cache",
+        "display_name": "Redis",
+        "kind": "cache"
+      }
+    ],
+    "dependencies": [
+      {
+        "source_id": "order-service",
+        "target_id": "payment-service",
+        "kind": "sync_rpc",
+        "criticality": "hard"
+      },
+      {
+        "source_id": "order-service",
+        "target_id": "inventory-service",
+        "kind": "sync_rpc",
+        "criticality": "hard"
+      },
+      {
+        "source_id": "order-service",
+        "target_id": "database",
+        "kind": "database",
+        "criticality": "hard"
+      },
+      {
+        "source_id": "payment-service",
+        "target_id": "database",
+        "kind": "database",
+        "criticality": "hard"
+      },
+      {
+        "source_id": "inventory-service",
+        "target_id": "database",
+        "kind": "database",
+        "criticality": "hard"
+      },
+      {
+        "source_id": "inventory-service",
+        "target_id": "redis-cache",
+        "kind": "cache",
+        "criticality": "soft"
+      },
+      {
+        "source_id": "order-service",
+        "target_id": "redis-cache",
+        "kind": "cache",
+        "criticality": "soft"
+      }
+    ]
+  },
+  "recent_runs": [
+    {
+      "run_id": "RUN-D3BB4DFD7426F8E4",
+      "strategy": "ai",
+      "status": "running",
+      "verdict": "running",
+      "created_at": "2026-12-18T17:15:32.863768Z",
+      "started_at": "2026-12-18T17:15:32.865228Z",
+      "completed_at": null
+    }
+  ],
+  "strategies": [
+    {
+      "id": "rules",
+      "investigator": "rules-v1",
+      "label": "Rules investigator",
+      "description": "Deterministic rules over the six diagnostic tools, checked by the evidence validator. Assesses all four fault categories: a redis outage first, otherwise database, payment and latency candidates.",
+      "requires_model": false
+    },
+    {
+      "id": "ai",
+      "investigator": "graph-v2",
+      "label": "AI investigator",
+      "description": "Local model (qwen2.5:3b) reviews rules-derived candidates; its claims are built from stored records and checked by the same validator.",
+      "requires_model": true
+    }
+  ]
+}

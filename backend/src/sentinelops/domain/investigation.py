@@ -32,6 +32,7 @@ Nothing here can carry ground truth: there is no scenario, seed, expected
 outcome or role field. ``root_cause`` is the investigator's own claim.
 """
 
+from collections.abc import Sequence
 from enum import StrEnum
 from typing import Annotated, Literal, Self
 
@@ -51,7 +52,7 @@ from sentinelops.domain.enums import HealthCheckType, HealthStatus, LogLevel
 from sentinelops.domain.identifiers import EvidenceId, IncidentId, ServiceId
 from sentinelops.domain.log_event import ERROR_TYPE_MAX_LENGTH, ERROR_TYPE_PATTERN
 from sentinelops.domain.metric_name import MetricName
-from sentinelops.domain.root_cause import RootCause
+from sentinelops.domain.root_cause import RootCause, RootCauseCategory
 
 _CONFIG = ConfigDict(frozen=True, extra="forbid", strict=True)
 
@@ -277,11 +278,20 @@ class RuleEvaluation(_Model):
 
 CandidateId = Annotated[str, StringConstraints(pattern=r"^C[1-9][0-9]?$")]
 SignalGroup = Literal[
+    # redis_outage (R1-R6)
     "component_health",
     "caller_dependency_checks",
     "caller_error_logs",
     "caller_cache_metrics",
     "downstream_load",
+    # S11 (ADR-019): families R7-R12, R13-R17, R18-R22 add these
+    "component_metrics",
+    "caller_symptoms",
+    "component_errors",
+    "component_error_logs",
+    "dependency_health",
+    "component_latency",
+    "change_events",
 ]
 FactStance = Literal["supports", "contradicts", "observed"]
 MAX_SUPPORTING_FACTS = 24
@@ -384,7 +394,7 @@ class CandidateBundle(_Model):
 
     candidate_id: CandidateId
     root_cause: RootCause
-    anchored: bool  # the component's own checks were repeatedly unhealthy (R1)
+    anchored: bool  # the family's anchor rule supports (R1; since S11 also R7, R13, R18)
     rules_decision: Literal["diagnosis", "abstention"]
     rules_abstention_reason: AbstentionReason | None
     rules_detail: ShortText
@@ -418,11 +428,32 @@ class CandidateBundle(_Model):
         return tuple(sorted({i for f in self.facts() for i in f.evidence_ids()}))
 
 
+def competing_candidates(candidates: Sequence[CandidateBundle]) -> bool:
+    """Whether the rules fail to single out one candidate.
+
+    redis_outage (S9.2): more than one cache is anchored (its own checks
+    repeatedly unhealthy). Other categories (S11, ADR-019): more than one
+    candidate the rules *propose*; their anchors (a readiness, error-rate or
+    latency rise) also fire on components that only suffer a fault, so an
+    anchor alone is no tie, and the rules' arbitration decides.
+    """
+
+    redis = sum(
+        c.anchored for c in candidates if c.root_cause.category is RootCauseCategory.REDIS_OUTAGE
+    )
+    others = sum(
+        c.rules_decision == "diagnosis"
+        for c in candidates
+        if c.root_cause.category is not RootCauseCategory.REDIS_OUTAGE
+    )
+    return redis > 1 or others > 1
+
+
 class CandidateAnalysis(_Model):
     """The deterministic stage of a rules-guided run: candidates and what it cost."""
 
     candidates: Annotated[tuple[CandidateBundle, ...], Field(max_length=MAX_CANDIDATES)]
-    competing: bool  # more than one candidate is anchored: the rules cannot single one out
+    competing: bool  # the rules cannot single one out (``competing_candidates``)
     records_examined: NonNegativeInt  # distinct evidence IDs the analysis tools returned
     records_presented: NonNegativeInt  # distinct evidence IDs in the bundles
     analysis_ms: NonNegativeFloat | None = None
@@ -433,8 +464,11 @@ class CandidateAnalysis(_Model):
         ids = [c.candidate_id for c in self.candidates]
         if ids != [f"C{i}" for i in range(1, len(ids) + 1)]:
             raise ValueError("candidates are numbered C1, C2, ... in order")
-        if self.competing != (sum(c.anchored for c in self.candidates) > 1):
-            raise ValueError("competing means more than one anchored candidate")
+        if self.competing != competing_candidates(self.candidates):
+            raise ValueError(
+                "competing means more than one anchored redis_outage candidate, or more than "
+                "one other candidate the rules propose"
+            )
         if self.records_presented > self.records_examined:
             raise ValueError("only examined records can be presented")
         return self

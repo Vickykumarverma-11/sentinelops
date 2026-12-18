@@ -1,7 +1,7 @@
 {
   "status": "ok",
-  "version": "0.1.0",
-  "incidents_loaded": 1,
+  "version": "0.2.0",
+  "incidents_loaded": 4,
   "database": "ok",
   "model": {
     "runtime": "test_double",

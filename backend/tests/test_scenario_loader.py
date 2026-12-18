@@ -19,9 +19,11 @@ VALID_FIXTURE = SCENARIOS_DIR / "database_connection_exhaustion" / "scenario.jso
 def test_loads_valid_scenario_fixture():
     registry = load_scenarios(SCENARIOS_DIR, ScenarioRegistry())
 
-    assert len(registry) == 2
+    assert len(registry) == 4  # S11: one fixture per approved category
     assert [scenario.scenario_id for scenario in registry.all()] == [
+        "application-latency-regression-01",
         "database-connection-exhaustion-01",
+        "payment-service-failure-01",
         "redis-outage-protected-fallback-01",
     ]
     assert registry.get("database-connection-exhaustion-01").seed == 42

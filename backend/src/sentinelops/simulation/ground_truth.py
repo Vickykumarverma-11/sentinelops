@@ -1,11 +1,14 @@
 """Hidden ground truth of a scenario run (ADR-003; DOMAIN_MODEL.md §3.5, §6.1).
 
 ``PropagationRecord`` is the hidden causal record of the protected redis
-fallback (§3.5). ``GroundTruth`` (S5) holds everything evaluation needs and the
-investigator must never see: the actual root cause, the expected outcome, the
-component and evidence roles, the resolved configuration, the propagation
-record, the scenario ID and the trusted fingerprint of the sealed evidence
-store it labels.
+fallback (§3.5). Since S11 (ADR-019) each other category has its own record:
+``DatabaseExhaustionRecord``, ``LatencyRegressionRecord`` and
+``PaymentFailureRecord``, each with per-service ``impacts``. A ``GroundTruth``
+must carry the record of its category. ``GroundTruth`` (S5) holds everything
+evaluation needs and the investigator must never see: the actual root cause,
+the expected outcome, the component and evidence roles, the resolved
+configuration, the propagation record, the scenario ID and the trusted
+fingerprint of the sealed evidence store it labels.
 
 ``GroundTruth`` validates what it can on its own; ``validate_ground_truth``
 checks it against the sealed store and the topology it describes. Neither is
@@ -127,6 +130,122 @@ class PropagationRecord(BaseModel):
         return self
 
 
+# --- S11: propagation records of the other categories (ADR-019) ----------------------
+
+
+class ServiceImpact(BaseModel):
+    """What a fault caused at one propagated service, versus its healthy baseline.
+
+    ``failure_share`` is the fault-attributable share of the service's requests
+    that fail; the added latencies are the rise of its p50 and p99. At least one
+    of them is non-zero: a service with no impact is not propagated.
+    """
+
+    model_config = ConfigDict(frozen=True, extra="forbid")
+
+    failure_share: Ratio
+    added_latency_p50_ms: NonNegative
+    added_latency_p99_ms: NonNegative
+
+    @model_validator(mode="after")
+    def _non_zero(self) -> Self:
+        if not (self.failure_share or self.added_latency_p50_ms or self.added_latency_p99_ms):
+            raise ValueError("an impact must have a non-zero failure share or added latency")
+        return self
+
+
+def _frozen_impacts(value: Mapping[str, ServiceImpact]) -> Mapping[str, ServiceImpact]:
+    return MappingProxyType({key: value[key] for key in sorted(value)})
+
+
+def _serialize_impacts(value: Mapping[str, ServiceImpact]) -> dict[str, dict]:
+    return {key: impact.model_dump(mode="json") for key, impact in value.items()}
+
+
+Impacts = Annotated[
+    Mapping[ServiceId, ServiceImpact],
+    AfterValidator(_frozen_impacts),
+    PlainSerializer(_serialize_impacts, return_type=dict),
+]
+
+
+class _FaultRecord(BaseModel):
+    model_config = ConfigDict(frozen=True, extra="forbid")
+
+    impacts: Impacts
+
+    def root_component(self) -> str:  # pragma: no cover - overridden
+        raise NotImplementedError
+
+    @model_validator(mode="after")
+    def _root_not_propagated(self) -> Self:
+        if self.root_component() in self.impacts:
+            raise ValueError(f"the root component {self.root_component()} cannot be impacted")
+        return self
+
+
+class DatabaseExhaustionRecord(_FaultRecord):
+    """Hidden record of a connection-leak exhaustion (ADR-019, MULTI_FAULT_SIMULATION §4.1).
+
+    The working pool (``max − leaked``) is smaller than the healthy demand
+    (baseline active connections), so ``acquisition_failure_share`` =
+    ``1 − working / demand`` of database accesses cannot get a connection.
+    """
+
+    database_id: ServiceId
+    leaked_connections: Annotated[int, Strict(), Field(ge=1)]
+    working_connections: Annotated[int, Strict(), Field(ge=0)]
+    connection_demand: Annotated[int, Strict(), Field(ge=1)]
+    acquisition_failure_share: Annotated[FiniteFloat, Field(gt=0.0, le=1.0)]
+    served_db_queries_per_s: NonNegative
+
+    def root_component(self) -> str:
+        return self.database_id
+
+    @model_validator(mode="after")
+    def _exhausted(self) -> Self:
+        if self.working_connections >= self.connection_demand:
+            raise ValueError("the working pool must be smaller than the demand (no exhaustion)")
+        expected = 1 - self.working_connections / self.connection_demand
+        if abs(self.acquisition_failure_share - expected) > _SUM_TOLERANCE:
+            raise ValueError(
+                f"acquisition_failure_share {self.acquisition_failure_share} does not equal "
+                f"1 - working / demand = {expected}"
+            )
+        return self
+
+
+class LatencyRegressionRecord(_FaultRecord):
+    """Hidden record of an application latency regression (MULTI_FAULT_SIMULATION §4.2)."""
+
+    component_id: ServiceId
+    added_latency_ms: Annotated[FiniteFloat, Field(gt=0.0)]
+
+    def root_component(self) -> str:
+        return self.component_id
+
+
+class PaymentFailureRecord(_FaultRecord):
+    """Hidden record of a payment-service failure (MULTI_FAULT_SIMULATION §4.3)."""
+
+    component_id: ServiceId
+    error_fraction: Annotated[FiniteFloat, Field(gt=0.0, le=1.0)]
+
+    def root_component(self) -> str:
+        return self.component_id
+
+
+FaultRecord = DatabaseExhaustionRecord | LatencyRegressionRecord | PaymentFailureRecord
+
+# Which hidden record each category's ground truth carries.
+_RECORD_BY_CATEGORY: dict[RootCauseCategory, type] = {
+    RootCauseCategory.REDIS_OUTAGE: PropagationRecord,
+    RootCauseCategory.DATABASE_CONNECTION_EXHAUSTION: DatabaseExhaustionRecord,
+    RootCauseCategory.APPLICATION_LATENCY_REGRESSION: LatencyRegressionRecord,
+    RootCauseCategory.PAYMENT_SERVICE_FAILURE: PaymentFailureRecord,
+}
+
+
 # --- GroundTruth (S5) ---------------------------------------------------------------
 
 
@@ -195,8 +314,11 @@ class GroundTruth(BaseModel):
     Checked here, without the store:
 
     - the root-cause category equals ``resolved_config.fault_category``;
-    - the category is ``redis_outage``: ``propagation`` is the redis fallback
-      record, the only one that exists (other categories are deferred);
+    - ``propagation`` is the record type of that category (the redis fallback
+      ``PropagationRecord``, or since S11 a ``DatabaseExhaustionRecord``,
+      ``LatencyRegressionRecord`` or ``PaymentFailureRecord``); for the S11
+      records, the root component is the record's, and the ``propagated``
+      components are exactly the record's impacted services;
     - exactly one component has role ``root_cause``, and it is
       ``root_cause.component_id``;
     - every evidence ID belongs to one incident;
@@ -213,7 +335,7 @@ class GroundTruth(BaseModel):
     component_roles: ComponentRoles
     evidence_roles: EvidenceRoles
     resolved_config: ResolvedScenarioConfig
-    propagation: PropagationRecord
+    propagation: PropagationRecord | FaultRecord
     store_fingerprint: Sha256Hex
 
     @classmethod
@@ -245,11 +367,30 @@ class GroundTruth(BaseModel):
                 f"configuration's fault category {self.resolved_config.fault_category.value}"
             )
 
-        if category is not RootCauseCategory.REDIS_OUTAGE:
+        expected_record = _RECORD_BY_CATEGORY[category]
+        if type(self.propagation) is not expected_record:
             raise ValueError(
-                f"ground truth for {category.value} is not supported yet: propagation is "
-                "recorded only for redis_outage"
+                f"ground truth for {category.value} needs a {expected_record.__name__}, "
+                f"got {type(self.propagation).__name__}"
             )
+
+        if isinstance(self.propagation, _FaultRecord):
+            if self.propagation.root_component() != self.root_cause.component_id:
+                raise ValueError(
+                    f"the propagation record's root component "
+                    f"{self.propagation.root_component()!r} is not the root cause's "
+                    f"{self.root_cause.component_id!r}"
+                )
+            propagated = sorted(
+                service_id
+                for service_id, role in self.component_roles.items()
+                if role is ComponentRole.PROPAGATED
+            )
+            if propagated != sorted(self.propagation.impacts):
+                raise ValueError(
+                    f"propagated components {propagated} must be exactly the impacted "
+                    f"services {sorted(self.propagation.impacts)}"
+                )
 
         roots = sorted(
             service_id

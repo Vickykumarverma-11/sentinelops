@@ -1,0 +1,33 @@
+{
+  "run_id": "RUN-D3BB4DFD7426F8E4",
+  "incident_id": "INC-AB4B24",
+  "strategy": "ai",
+  "investigator": "graph-v2",
+  "investigation_id": "INV-E5D8A790CCA6",
+  "status": "running",
+  "verdict": "running",
+  "terminal": false,
+  "created_at": "2026-12-18T17:15:32.863768Z",
+  "started_at": "2026-12-18T17:15:32.865228Z",
+  "completed_at": null,
+  "updated_at": "2026-12-18T17:15:32.885279Z",
+  "duration_ms": null,
+  "elapsed_ms": 22.8,
+  "poll_after_ms": 2000,
+  "progress": {
+    "tool_calls": 12,
+    "model_turns": 0
+  },
+  "outcome": null,
+  "diagnosis": null,
+  "confidence": null,
+  "explanation": null,
+  "supporting_evidence_ids": [],
+  "contradicting_evidence_ids": [],
+  "abstention_reason": null,
+  "failure_reason": null,
+  "error": null,
+  "model": null,
+  "trace_available": true,
+  "trace_complete": false
+}

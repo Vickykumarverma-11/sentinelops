@@ -14,7 +14,9 @@ Layout:
 - `lib/core`: config (`SENTINELOPS_API_URL`), the HTTP client and safe JSON reading.
 - `lib/models`: typed API models. `lib/data`: the repository the screens use.
 - `lib/state`: a small `ChangeNotifier` loader. `lib/widgets`: shared widgets.
-- `lib/features`: dashboard, incident, investigation (result and trace).
+- `lib/core/routes.dart`: named routes; the URL names the incident or run on screen.
+- `lib/features`: dashboard, incident (launch with an idempotency key), and
+  investigation (`RunMonitor` polling, result, trace).
 - `test/fixtures`: real API responses, validated against the backend schemas.
 
 See `../docs/LOCAL_DEVELOPMENT.md` for the full local setup.

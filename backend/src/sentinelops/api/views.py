@@ -15,16 +15,22 @@ events are rebuilt in execution order like this, using only recorded links:
 No event is invented: each one is one recorded object. Model text
 (hypotheses, review reasoning) is shown as the model's unverified words,
 never as a finding. Raw model output excerpts are not exposed.
+
+**Partial traces (S10.1).** A running run, or one that ended in an error,
+may have a ``PartialTrace``: the steps, model turns, candidate analysis and
+reviews recorded so far. It is shown with the same ordering, marked
+``complete: false``, with no result events; an error run ends with one
+``run_error`` event made from its recorded error code and message.
 """
 
 from collections import Counter
+from datetime import UTC, datetime
 
 from sentinelops.api import schemas as s
-from sentinelops.api.repository import RunSummary, StoredRun
+from sentinelops.api.repository import PartialTrace, RunSummary, StoredRun
 from sentinelops.domain.enums import LogLevel
 from sentinelops.domain.investigation import (
     InvestigationOutcome,
-    InvestigationRecord,
     InvestigationTrace,
     ModelTurn,
     TraceStep,
@@ -33,7 +39,8 @@ from sentinelops.domain.investigation import (
 from sentinelops.domain.topology import ServiceTopology
 from sentinelops.evidence.store import SealedEvidenceStore
 
-API_VERSION = "0.1.0"
+API_VERSION = "0.2.0"  # S10.1: asynchronous runs, polling, partial traces
+POLL_AFTER_MS = {"rules": 500, "ai": 2000}
 MAX_EVENT_EVIDENCE_IDS = 60
 
 CONFIDENCE_INTERPRETATION = (
@@ -56,7 +63,8 @@ def strategies(model_name: str) -> list[s.StrategyInfo]:
             investigator="rules-v1",
             label="Rules investigator",
             description="Deterministic rules over the six diagnostic tools, checked by the "
-            "evidence validator. Assesses the redis_outage category only.",
+            "evidence validator. Assesses all four fault categories: a redis outage first, "
+            "otherwise database, payment and latency candidates.",
             requires_model=False,
         ),
         s.StrategyInfo(
@@ -74,21 +82,13 @@ def strategies(model_name: str) -> list[s.StrategyInfo]:
 
 
 def verdict(summary: RunSummary) -> s.Verdict:
-    if summary.status == "running":
-        return "running"
+    if summary.status in ("queued", "running"):
+        return summary.status  # type: ignore[return-value]
     if summary.status == "error":
         return "model_unavailable" if summary.error_code == "model_unavailable" else "error"
+    if summary.outcome == "failed" and summary.outcome_reason == "model_unavailable":
+        return "model_unavailable"  # lost mid-run: the same verdict as the detail view
     return summary.outcome  # type: ignore[return-value]
-
-
-def _verdict(summary: RunSummary, record: InvestigationRecord | None) -> s.Verdict:
-    if (
-        record is not None
-        and record.result.failure_reason is not None
-        and record.result.failure_reason.value == "model_unavailable"
-    ):
-        return "model_unavailable"
-    return verdict(summary)
 
 
 def run_brief(summary: RunSummary) -> s.RunBrief:
@@ -97,6 +97,7 @@ def run_brief(summary: RunSummary) -> s.RunBrief:
         strategy=summary.strategy,  # type: ignore[arg-type]
         status=summary.status,  # type: ignore[arg-type]
         verdict=verdict(summary),
+        created_at=summary.created_at,
         started_at=summary.started_at,
         completed_at=summary.completed_at,
     )
@@ -111,13 +112,23 @@ def run_list_item(summary: RunSummary) -> s.RunListItem:
     )
 
 
-def investigation_view(stored: StoredRun) -> s.InvestigationView:
+def _ms(start: datetime, end: datetime) -> float:
+    return round(max((end - start).total_seconds(), 0.0) * 1000, 1)
+
+
+def investigation_view(stored: StoredRun, now: datetime | None = None) -> s.InvestigationView:
     summary, record = stored.summary, stored.record
     duration = (
-        round((summary.completed_at - summary.started_at).total_seconds() * 1000, 1)
-        if summary.completed_at
+        _ms(summary.started_at, summary.completed_at)
+        if summary.completed_at and summary.started_at
         else None
     )
+    if summary.terminal:
+        elapsed = duration
+    elif summary.started_at is not None:
+        elapsed = _ms(summary.started_at, now or datetime.now(UTC))
+    else:
+        elapsed = None
     view: dict = {
         "run_id": summary.run_id,
         "incident_id": summary.incident_id,
@@ -125,10 +136,18 @@ def investigation_view(stored: StoredRun) -> s.InvestigationView:
         "investigator": summary.investigator,
         "investigation_id": summary.investigation_id,
         "status": summary.status,
-        "verdict": _verdict(summary, record),
+        "verdict": verdict(summary),
+        "terminal": summary.terminal,
+        "created_at": summary.created_at,
         "started_at": summary.started_at,
         "completed_at": summary.completed_at,
+        "updated_at": summary.updated_at,
         "duration_ms": duration,
+        "elapsed_ms": elapsed,
+        "poll_after_ms": None if summary.terminal else POLL_AFTER_MS[summary.strategy],
+        "progress": s.RunProgress(
+            tool_calls=summary.progress_tool_calls, model_turns=summary.progress_model_turns
+        ),
         "outcome": None,
         "diagnosis": None,
         "confidence": None,
@@ -141,7 +160,8 @@ def investigation_view(stored: StoredRun) -> s.InvestigationView:
         if summary.error_code
         else None,
         "model": None,
-        "trace_available": record is not None,
+        "trace_available": has_trace(stored),
+        "trace_complete": record is not None,
     }
     if record is not None:
         result = record.result
@@ -380,10 +400,73 @@ def _ordered_steps_and_turns(events: _Events, trace: InvestigationTrace) -> None
         _candidate_event(events, trace)
 
 
+def _candidate_views(analysis) -> list[s.CandidateView]:
+    return [
+        s.CandidateView(
+            candidate_id=c.candidate_id,
+            category=c.root_cause.category.value,
+            component_id=c.root_cause.component_id,
+            anchored=c.anchored,
+            rules_decision=c.rules_decision,
+            rules_abstention_reason=c.rules_abstention_reason.value
+            if c.rules_abstention_reason
+            else None,
+            rules_detail=c.rules_detail,
+            group_assessments=[
+                s.GroupAssessmentView(signal_group=g.signal_group, assessment=g.assessment)
+                for g in c.group_assessments
+            ],
+            supporting_facts=len(c.supporting),
+            contradicting_facts=len(c.contradicting),
+        )
+        for c in (analysis.candidates if analysis else ())
+    ]
+
+
+def _review_views(reviews) -> list[s.ReviewView]:
+    return [
+        s.ReviewView(
+            candidate_id=r.candidate_id,
+            verdict=r.verdict.value,
+            next_step=r.next_step,
+            recommendation=r.recommendation,
+            requested_tool=r.requested_tool,
+            relevant_evidence_count=len(r.relevant_evidence_ids),
+            contradicting_evidence_ids=list(r.contradicting_evidence_ids),
+            missing_signal_groups=list(r.missing_signal_groups),
+            claim_count=r.claim_count,
+            reasoning=r.reasoning,
+            accepted_by_harness=r.accepted,
+            problems=list(r.problems),
+        )
+        for r in reviews
+    ]
+
+
+def _settings_view(settings) -> s.ModelSettingsView | None:
+    if settings is None:
+        return None
+    return s.ModelSettingsView(
+        runtime=settings.model_runtime,
+        name=settings.model_name,
+        temperature=settings.temperature,
+        max_iterations=settings.max_iterations,
+        max_tool_calls=settings.max_tool_calls,
+        max_evidence_requests=settings.max_evidence_requests,
+        max_wall_clock_s=settings.max_wall_clock_s,
+    )
+
+
+def has_trace(stored: StoredRun) -> bool:
+    """A full trace, a partial one, or (unfinished runs) an empty one so far."""
+
+    return stored.record is not None or stored.partial is not None or not stored.summary.terminal
+
+
 def trace_view(stored: StoredRun) -> s.TraceView:
+    if stored.record is None:
+        return _partial_trace_view(stored)
     record = stored.record
-    if record is None:
-        raise ValueError("this run has no trace")
     trace, result = record.trace, record.result
     events = _Events()
     _ordered_steps_and_turns(events, trace)
@@ -476,68 +559,71 @@ def trace_view(stored: StoredRun) -> s.TraceView:
         ],
     )
 
-    settings = trace.settings
     return s.TraceView(
         run_id=stored.summary.run_id,
+        run_status=stored.summary.status,  # type: ignore[arg-type]
+        complete=True,
         investigation_id=trace.investigation_id,
         incident_id=trace.incident_id,
         investigator=trace.investigator,
         final_outcome=trace.final_outcome.value,
         ordering=ORDERING_NOTE,
         events=events.items,
-        candidates=[
-            s.CandidateView(
-                candidate_id=c.candidate_id,
-                category=c.root_cause.category.value,
-                component_id=c.root_cause.component_id,
-                anchored=c.anchored,
-                rules_decision=c.rules_decision,
-                rules_abstention_reason=c.rules_abstention_reason.value
-                if c.rules_abstention_reason
-                else None,
-                rules_detail=c.rules_detail,
-                group_assessments=[
-                    s.GroupAssessmentView(signal_group=g.signal_group, assessment=g.assessment)
-                    for g in c.group_assessments
-                ],
-                supporting_facts=len(c.supporting),
-                contradicting_facts=len(c.contradicting),
-            )
-            for c in (trace.candidate_analysis.candidates if trace.candidate_analysis else ())
-        ],
-        reviews=[
-            s.ReviewView(
-                candidate_id=r.candidate_id,
-                verdict=r.verdict.value,
-                next_step=r.next_step,
-                recommendation=r.recommendation,
-                requested_tool=r.requested_tool,
-                relevant_evidence_count=len(r.relevant_evidence_ids),
-                contradicting_evidence_ids=list(r.contradicting_evidence_ids),
-                missing_signal_groups=list(r.missing_signal_groups),
-                claim_count=r.claim_count,
-                reasoning=r.reasoning,
-                accepted_by_harness=r.accepted,
-                problems=list(r.problems),
-            )
-            for r in trace.reviews
-        ],
-        model_settings=s.ModelSettingsView(
-            runtime=settings.model_runtime,
-            name=settings.model_name,
-            temperature=settings.temperature,
-            max_iterations=settings.max_iterations,
-            max_tool_calls=settings.max_tool_calls,
-            max_evidence_requests=settings.max_evidence_requests,
-            max_wall_clock_s=settings.max_wall_clock_s,
-        )
-        if settings
-        else None,
+        candidates=_candidate_views(trace.candidate_analysis),
+        reviews=_review_views(trace.reviews),
+        model_settings=_settings_view(trace.settings),
         counts={
             "tool_calls": len(trace.steps),
             "tool_errors": sum(1 for x in trace.steps if x.error),
             "model_turns": len(trace.model_turns),
             "rule_evaluations": len(trace.rule_evaluations),
             "reviews": len(trace.reviews),
+        },
+    )
+
+
+def _partial_trace_view(stored: StoredRun) -> s.TraceView:
+    summary = stored.summary
+    partial = stored.partial or PartialTrace(
+        investigation_id=summary.investigation_id or "INV-000000000000",
+        steps=(),
+        model_turns=(),
+        candidate_analysis=None,
+        reviews=(),
+        settings=None,
+    )
+    if summary.terminal and stored.partial is None:
+        raise ValueError("this run ended without recording a trace")
+    events = _Events()
+    _ordered_steps_and_turns(events, partial)
+    if summary.status == "error":
+        events.add(
+            "run_error",
+            "deterministic",
+            f"Run stopped: {(summary.error_code or 'error').replace('_', ' ')}",
+            summary.error_message or "",
+            "error",
+            (),
+            [("Recorded at", summary.completed_at.isoformat() if summary.completed_at else None)],
+        )
+    return s.TraceView(
+        run_id=summary.run_id,
+        run_status=summary.status,  # type: ignore[arg-type]
+        complete=False,
+        investigation_id=stored.partial.investigation_id if stored.partial else None,
+        incident_id=summary.incident_id,
+        investigator=summary.investigator,
+        final_outcome=None,
+        ordering=ORDERING_NOTE,
+        events=events.items,
+        candidates=_candidate_views(partial.candidate_analysis),
+        reviews=_review_views(partial.reviews),
+        model_settings=_settings_view(partial.settings),
+        counts={
+            "tool_calls": len(partial.steps),
+            "tool_errors": sum(1 for x in partial.steps if x.error),
+            "model_turns": len(partial.model_turns),
+            "rule_evaluations": 0,
+            "reviews": len(partial.reviews),
         },
     )

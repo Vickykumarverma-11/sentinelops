@@ -917,14 +917,19 @@ def _imports(path: Path) -> set[str]:
 
 
 def test_only_simulation_imports_labelling_and_the_output():
-    hidden = {"sentinelops.simulation.labelling", "sentinelops.simulation.run"}
+    # S11: fault_labelling is hidden labelling too; it shares LabellingError.
+    hidden = {
+        "sentinelops.simulation.labelling",
+        "sentinelops.simulation.fault_labelling",
+        "sentinelops.simulation.run",
+    }
     importers = sorted(
         str(path.relative_to(SRC_DIR / "sentinelops"))
         for path in (SRC_DIR / "sentinelops").rglob("*.py")
         if _imports(path) & hidden
     )
 
-    assert importers == ["simulation/run.py"]
+    assert importers == ["simulation/fault_labelling.py", "simulation/run.py"]
 
 
 _ISOLATION_SCRIPT = """

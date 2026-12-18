@@ -26,3 +26,11 @@ String humanise(String value) {
   final words = value.replaceAll('_', ' ').replaceAll('-', ' ').trim();
   return words.isEmpty ? words : words[0].toUpperCase() + words.substring(1);
 }
+
+/// A running clock: `8 s`, `2 min 05 s`.
+String formatElapsed(Duration? value) {
+  if (value == null) return '—';
+  final seconds = value.inSeconds;
+  if (seconds < 60) return '$seconds s';
+  return '${seconds ~/ 60} min ${(seconds % 60).toString().padLeft(2, '0')} s';
+}

@@ -157,3 +157,142 @@
   Flutter.
 - **Fix:** `IncidentDetail.strategies` added, and the fixtures re-captured.
   The fixture contract test covers it.
+
+---
+
+## BUG-008: An unexpected exception during an AI run lost every recorded step
+
+- **Found:** 2026-12-18, S10.1 audit, reproduced.
+- **Status:** Fixed (2026-12-18).
+- **Symptom:** a `RuntimeError` raised after 12 tool steps escaped
+  `graph.invoke()`. The run was stored as `error / investigation_error`
+  with no trace at all.
+- **Root cause:** only failures the graph models itself produced a record.
+  `invoke()` discarded the intermediate state, and the API stored nothing
+  until the end.
+- **Fix:** `investigate_with_model(on_progress=…)` streams the same graph
+  and reports trace objects after each step. The API persists a
+  `PartialTrace` and keeps it on `error`. The trace endpoint serves it with
+  `complete: false` and a closing `run_error` event.
+- **Tests:**
+  - `test_a_crash_mid_investigation_keeps_the_partial_trace`
+  - `test_a_failed_run_keeps_its_partial_trace`
+
+## BUG-009: The run list and the run detail disagreed on a mid-run model loss
+
+- **Found:** 2026-12-18, S10.1 lifecycle tests. The bug was in S10
+  (`9d59cdf`).
+- **Status:** Fixed (2026-12-18).
+- **Symptom:** a run whose model disappeared mid-run (`failed /
+  model_unavailable`) was "Model unavailable" on its page, but "Failed" in
+  the run lists and in the incident's latest run.
+- **Root cause:** the detail view derived the verdict from the record; the
+  lists used only the `outcome` column.
+- **Fix:** a new `outcome_reason` column, filled on completion and by the
+  v1→v2 migration and checked against the record on read. Both views use
+  one `verdict(summary)`.
+
+## BUG-010: Racing requests with one idempotency key got 409 instead of the run
+
+- **Found:** 2026-12-18, S10.1 development (test
+  `test_racing_requests_with_one_key_create_one_run`). It was never
+  released.
+- **Status:** Fixed.
+- **Symptom:** of 8 concurrent requests with one key, 1 got 202 and 7 got
+  409 `investigation_in_progress`.
+- **Root cause:** the losing requests checked the key before the winner's
+  row existed, then found the AI slot taken.
+- **Fix:** a process lock covers the key check, the slot reservation and
+  the insert, which takes a few milliseconds. Now 1 gets 202 and 7 get 200,
+  all with the same run.
+
+## BUG-011: Selectable values were invisible to screen readers on the web
+
+- **Found:** 2026-12-18, S10.1 browser E2E. The bug was in S10.
+- **Status:** Fixed (2026-12-18).
+- **Symptom:** in Chrome's accessibility tree, the values of every `InfoRow`
+  (confidence, component, run ID, elapsed time), the explanation and the
+  trace summaries were empty text fields. Only the labels were announced.
+- **Root cause:** `SelectableText` on Flutter Web exposes an editable-text
+  node with no value.
+- **Fix:** `InfoRow` and a new `ReadableText` give the semantics node an
+  explicit label ("Elapsed: 11 s") and keep the text selectable.
+  Regression check: `find.bySemanticsLabel('Elapsed: 1 s')`.
+
+## BUG-012: The 202 response could show a later state than `queued`
+
+- **Found:** 2026-12-18, S10.1 development; the test was flaky in a full
+  run. It was never released.
+- **Status:** Fixed.
+- **Symptom:** the accepted response sometimes said `running` or
+  `completed`.
+- **Root cause:** the run was read back after the worker thread had
+  started.
+- **Fix:** the queued row is read before the worker starts, so the 202
+  response is exactly what was persisted.
+
+## BUG-013: Shutdown raised when the database had become unusable
+
+- **Found:** 2026-12-18, S10.1 (test
+  `test_health_is_degraded_when_the_database_is_unusable` errored in
+  teardown). It was never released.
+- **Status:** Fixed.
+- **Fix:** `InvestigationService.shutdown()` logs the failure and returns.
+  Startup recovery repeats the interrupted marking on the next start.
+
+## BUG-014: A latency regression was accepted without any latency evidence
+
+- **Found:** 2026-12-18, during the S11 validator review. It is reachable
+  from S9 onwards, but no runnable scenario exercised it until S11.
+- **Status:** Fixed (S11).
+- **Symptom:** `validate_diagnosis` accepted
+  `application_latency_regression` on a component when the claims showed
+  healthy dependency checks from it, and nothing else about latency. A
+  diagnosis could therefore pass with no evidence that anything was slow.
+- **Root cause:** the §5.4.1 rule required only the healthy dependency
+  checks. Its metric half was deferred with Q-M7 (normal bounds) and never
+  replaced.
+- **Fix:** the validator also requires a valid `metric_change` claim showing
+  the component's `latency_p50_ms` or `latency_p99_ms` increased
+  (`missing_category_signal`). `test_investigation.py`'s latency test now
+  expects that rejection, with a comment explaining why.
+- **Verification:** the full suite passes. On the latency store, `rules-v1`
+  is accepted with an R18 latency-change claim.
+
+## BUG-015: The validator ignored time for healthy checks
+
+- **Found:** 2026-12-19, S11 engineering audit (finding H1). Never released.
+- **Status:** Fixed (S11 audit corrections).
+- **Symptom:** on the database store, `validate_diagnosis` accepted a wrong
+  `payment_service_failure` on `payment-service` (a true `error_rate`
+  increase plus a true healthy payment→database check from 10:00, before
+  the 10:20 onset) and a wrong `application_latency_regression` on
+  `inventory-service` (its p99 increase plus pre-onset healthy checks). It
+  rejected a correct `database_connection_exhaustion` that also cited a true
+  pre-fault healthy readiness check (`claim_contradicts_diagnosis`).
+- **Reachability:** not reachable through the investigators: the guided
+  path only concludes on candidates the rules propose, and the exploratory
+  path is redis-only. It was a gate defect all the same.
+- **Root cause:** the healthy-dependency and database-contradiction rules
+  checked a record's content but not its time.
+- **Fix (final semantics):** onsets come only from investigator-visible
+  evidence, never labels. Payment and latency count healthy dependency
+  checks only at or after the earliest observation among their own valid
+  signal claims. A healthy database readiness or dependency claim
+  contradicts at or after the earliest unhealthy readiness or dependency
+  record in the sealed store, and stays valid before it. Redis is
+  unchanged. Nothing was loosened: every claim still passes the same
+  per-claim checks. The first version took the database onset from the
+  cited claims; see the follow-up below.
+- **Verification:** `tests/test_validator_temporal.py` (8 tests, including
+  the three audit cases); `rules-v1` still diagnoses all four incidents
+  with 0 rejections; the full suite passes.
+
+- **Follow-up (same day):** the first fix took the database onset from the
+  cited claims. Citing only a later unhealthy record moved the onset past a
+  healthy check that came after the real onset, and the diagnosis was
+  accepted (the same claims plus the earlier record were rejected). The
+  database onset is now the earliest unhealthy readiness or dependency
+  record in the sealed store, which can only be earlier than a claim-derived
+  one. Regression tests: `test_omitting_the_earliest_unhealthy_record_cannot_hide_a_later_healthy_one`
+  and three companions in `test_validator_temporal.py`.

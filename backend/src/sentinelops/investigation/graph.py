@@ -89,8 +89,10 @@ from sentinelops.domain.investigation import (
     ModelTurnPhase,
     TraceStep,
     ValidationVerdict,
+    competing_candidates,
 )
 from sentinelops.domain.log_event import LogEvent
+from sentinelops.domain.root_cause import RootCauseCategory
 from sentinelops.domain.topology import ServiceTopology
 from sentinelops.evidence.store import SealedEvidenceStore
 from sentinelops.investigation import prompts
@@ -420,7 +422,7 @@ def build_graph(deps: Dependencies):  # noqa: C901 - one closure per node, by de
         presented = sorted({i for b in bundles for i in b.evidence_ids()})
         analysis = CandidateAnalysis(
             candidates=bundles,
-            competing=sum(b.anchored for b in bundles) > 1,
+            competing=competing_candidates(bundles),
             records_examined=len(examined),
             records_presented=len(presented),
             analysis_ms=round((analysed - started) * 1000, 3),
@@ -430,8 +432,9 @@ def build_graph(deps: Dependencies):  # noqa: C901 - one closure per node, by de
         if not bundles:
             return update | end(
                 InvestigationOutcome.ABSTAINED,
-                "no candidate hypotheses: the topology has no cache service, and the rules "
-                "assess redis_outage only; the model was not asked",
+                "no candidate hypotheses: no component was anchored by its own signal "
+                "(a cache's or database's health, a service's error rate or latency); the "
+                "model was not asked",
                 abstention=AbstentionReason.INSUFFICIENT_EVIDENCE,
             )
         task = prompts.guided_task_message(state.topology, state.incident, bundles)
@@ -593,9 +596,8 @@ def build_graph(deps: Dependencies):  # noqa: C901 - one closure per node, by de
                 | {"diagnosis": diagnosis}
                 | end(
                     InvestigationOutcome.ABSTAINED,
-                    f"the model agreed with {output.candidate_id}, but several candidates' own "
-                    "checks were repeatedly unhealthy; a model cannot break that tie, so the "
-                    "diagnosis is withheld",
+                    f"the model agreed with {output.candidate_id}, but {_tie(state)}; a model "
+                    "cannot break that tie, so the diagnosis is withheld",
                     abstention=AbstentionReason.CONTRADICTORY_EVIDENCE,
                 )
             )
@@ -1089,6 +1091,17 @@ def build_graph(deps: Dependencies):  # noqa: C901 - one closure per node, by de
 # --- Result assembly ------------------------------------------------------------------------
 
 
+def _tie(state: InvestigationState) -> str:
+    caches = sum(
+        c.anchored
+        for c in state.candidate_analysis.candidates
+        if c.root_cause.category is RootCauseCategory.REDIS_OUTAGE
+    )
+    if caches > 1:
+        return "several candidates' own checks were repeatedly unhealthy"
+    return "the rules corroborate several candidates"
+
+
 def _group_of_claim(claim, component: str) -> str | None:
     if type(claim) is HealthObservationClaim:
         if claim.service_id == component and claim.check_type is not HealthCheckType.DEPENDENCY:
@@ -1122,8 +1135,28 @@ def _group_of_item(item, component: str, topology: ServiceTopology) -> str | Non
     return "caller_cache_metrics"
 
 
+def _fault_groups(state: InvestigationState):
+    """For an S11 candidate: its groups, and each evidence ID's group in its bundle
+    (supporting facts first). ``None`` for redis_outage, which keeps the S8 mapping."""
+
+    root_cause = state.proposal.root_cause
+    if root_cause.category is RootCauseCategory.REDIS_OUTAGE:
+        return None
+    bundle = next(c for c in state.candidate_analysis.candidates if c.root_cause == root_cause)
+    by_id: dict[str, str] = {}
+    for fact in (*bundle.supporting, *bundle.contradicting):
+        for i in fact.evidence_ids():
+            by_id.setdefault(i, fact.signal_group)
+    return [g.signal_group for g in bundle.group_assessments], by_id
+
+
 def confidence_basis(state: InvestigationState, deps: Dependencies, contradicting: tuple[str, ...]):
     """The S8 confidence formula over the same five signal groups (comparability).
+
+    S11: for another category the groups are its rule family's five, and an
+    evidence ID counts for the group of the bundle fact that holds it (a claim
+    counts when all its IDs are valid and its first ID is in a bundle fact; an
+    ID only seen in a later tool result counts for no group).
 
     Supported groups: groups with at least one validated claim. Contradicting
     groups: groups of the evidence the model itself cited against its answer
@@ -1134,6 +1167,21 @@ def confidence_basis(state: InvestigationState, deps: Dependencies, contradictin
     component = state.proposal.root_cause.component_id
     report = state.validation
     valid_ids = set(report.valid_evidence_ids)
+    fault = _fault_groups(state)
+    if fault is not None:
+        groups, by_id = fault
+        supported = {
+            by_id[claim.evidence_ids()[0]]
+            for claim in state.proposal.claims
+            if set(claim.evidence_ids()) <= valid_ids and claim.evidence_ids()[0] in by_id
+        }
+        return ConfidenceBasis(
+            signal_groups_total=len(groups),
+            supported_groups=len(supported),
+            contradicting_groups=len({by_id[i] for i in contradicting if i in by_id}),
+            unique_claims=report.coverage.unique_claims,
+            valid_claims=report.coverage.valid_claims,
+        )
     supported = {
         g
         for claim in state.proposal.claims

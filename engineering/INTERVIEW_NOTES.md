@@ -385,3 +385,64 @@
   shown as reasoning.
 - **Boring tech where it fits.** stdlib `sqlite3`, one table, synchronous
   requests, `ChangeNotifier` in Flutter, and a single added package (`http`).
+
+## S10.1 — Reliability of long-running AI runs (2026-12-18)
+
+- **Accept, then poll.** The POST persists a queued run and returns 202 in
+  about 3 ms. The client follows `poll_after_ms` and never holds a
+  2.5-minute request open.
+- **The database owns the lifecycle.** Each transition is a conditional
+  UPDATE, invalid ones are refused, and "completed" happens in the same
+  write as the result.
+- **Durable versus not durable, stated plainly.** Results and partial
+  traces survive a crash; in-flight work does not, and is recorded as
+  interrupted instead of being resumed. This was verified live by sending
+  SIGINT mid-run.
+- **Idempotency across the stack.** One key per user action; the client
+  reuses it only when the answer was lost. A UNIQUE column plus a
+  submission lock means racing duplicates get the same run.
+- **Observability without behaviour change.** Streaming the same graph
+  gives a progress callback that cannot alter the result (tested).
+- **E2E with zero new tools.** DevTools Protocol, Flutter semantics and
+  real mouse events. It found a real accessibility bug.
+
+## S11 — Multi-fault simulation and an honest AI result (2026-12-19)
+
+- **Generalise by adding, not rewriting.** Redis keeps its code path, so
+  its pinned fingerprints prove nothing moved. The new categories share one
+  path with typed, refuse-don't-clamp configuration.
+- **Ground truth per category.** Each category has its own hidden record
+  type, and `GroundTruth` refuses a record that doesn't match its category.
+  Evidence roles come from planned streams and effects, never from message
+  text.
+- **Validators must demand the signal.** The review found a latency
+  regression could be accepted with no latency evidence (BUG-014). The fix
+  tightens the gate; nothing was loosened.
+- **Victims look like culprits.** In a database exhaustion the callers'
+  latency and error rate rise too. The rules diagnose only when exactly one
+  candidate survives its own contradictions.
+- **The honest AI number is zero.** Keep the four stages apart:
+  - **Candidate review:** qwen2.5:3b reviewed the correct candidate in 12 of
+    12 runs.
+  - **Model agreement:** it agreed with it in only 6 (latency and payment);
+    on database and redis it disagreed and abstained (6 runs).
+  - **Claim construction:** in the 6 agreeing runs it built claims.
+  - **Validator acceptance:** 0 of those 6; every one lacked a required
+    signal. Accepted diagnoses: 0 of 12.
+  - No wrong diagnosis was accepted, but none was proposed either, so this
+    run does not test the gate. The audit then showed the gate itself was
+    unsound: it accepted wrong payment and latency diagnoses built from true
+    but pre-onset healthy checks (BUG-015, fixed by making the healthy-check
+    rules time-aware).
+  - A prompt tweak was measured, found useless, and reverted.
+- **A validator must check *when*, not only *what*.** A true healthy
+  dependency check from before the fault says nothing about the fault. The
+  S11 audit built wrong diagnoses entirely from true records and the
+  validator accepted them (BUG-015). Now payment and latency count healthy
+  dependency checks only from the earliest valid signal the claims cite.
+  For the database the onset is the earliest unhealthy readiness or
+  dependency record in the sealed store, so leaving out an earlier record
+  cannot move it. Redis is unchanged.
+- **Check your own instrumentation.** A "leak" in every run was the
+  evaluation script matching its own label; the investigator's output was
+  clean.

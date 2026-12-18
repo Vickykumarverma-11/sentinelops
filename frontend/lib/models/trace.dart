@@ -9,6 +9,7 @@ enum TraceEventKind {
   proposedDiagnosis('proposed_diagnosis', 'Proposed diagnosis'),
   validation('validation', 'Validation'),
   finalDecision('final_decision', 'Final decision'),
+  runError('run_error', 'Run stopped'),
   unknown('unknown', 'Event');
 
   const TraceEventKind(this.wire, this.label);
@@ -156,6 +157,8 @@ class ReviewView {
 class InvestigationTrace {
   const InvestigationTrace({
     required this.runId,
+    required this.runStatus,
+    required this.complete,
     required this.investigationId,
     required this.investigator,
     required this.finalOutcome,
@@ -169,9 +172,11 @@ class InvestigationTrace {
 
   factory InvestigationTrace.fromJson(JsonReader json) => InvestigationTrace(
     runId: json.string('run_id'),
-    investigationId: json.string('investigation_id'),
-    investigator: json.string('investigator'),
-    finalOutcome: json.string('final_outcome'),
+    runStatus: json.string('run_status'),
+    complete: json.boolean('complete'),
+    investigationId: json.stringOrNull('investigation_id'),
+    investigator: json.stringOrNull('investigator'),
+    finalOutcome: json.stringOrNull('final_outcome'),
     ordering: json.string('ordering'),
     events: json.list('events', TraceEvent.fromJson),
     candidates: json.list('candidates', CandidateView.fromJson),
@@ -181,9 +186,13 @@ class InvestigationTrace {
   );
 
   final String runId;
-  final String investigationId;
-  final String investigator;
-  final String finalOutcome;
+  final String runStatus;
+
+  /// False: the steps recorded so far by a running or stopped run, no result.
+  final bool complete;
+  final String? investigationId;
+  final String? investigator;
+  final String? finalOutcome;
   final String ordering;
   final List<TraceEvent> events;
   final List<CandidateView> candidates;

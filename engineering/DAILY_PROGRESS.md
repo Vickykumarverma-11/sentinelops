@@ -1126,3 +1126,112 @@ M7 Stage 4 (T7), after the developer approves.
   covered by widget tests and live HTTP calls; the browser check covered the
   dashboard only.
 - Nothing is staged or committed.
+
+## 2026-12-18 — S10.1: Browser E2E verification and API reliability
+
+### Completed
+
+- **Audit:** `main` at `9d59cdf`, clean; baseline 3657 Python and 44 Flutter
+  tests passed. Findings: blocking POST, lost run reference on client
+  timeout or refresh, no partial trace on crashes (BUG-008), no
+  idempotency, rollback journal, no URL routes.
+- **Asynchronous execution (ADR-018):**
+  - lifecycle `queued → running → completed | error`, with conditional
+    transitions;
+  - 202 accept and polling;
+  - partial traces;
+  - idempotency keys;
+  - bounds: 1 AI run, 4 rules workers;
+  - WAL mode;
+  - shutdown and startup recovery;
+  - v1→v2 schema migration.
+- **Dashboard:**
+  - URL routes, so a refresh reopens a run;
+  - `RunMonitor` polling with backoff and a ticking elapsed time;
+  - an idempotent launcher;
+  - active-run shortcut on the incident page;
+  - partial-trace view.
+- **Accessibility:** values exposed to the accessibility tree (BUG-011),
+  found by the browser E2E.
+- **Real-browser E2E:** headless Chrome over the DevTools Protocol, 17 of
+  17 steps passed:
+  - the rules run was diagnosed;
+  - a double click created 1 run;
+  - the AI run abstained after 151 s;
+  - a refresh during and after the AI run reopened it.
+- **Tests:**
+  - Python: 3709 passed (+52 net; persistence tests rewritten for v2).
+  - Flutter: 68 passed (+24).
+
+### Pending
+
+- Review ADR-018 and the POST contract change (201 → 202).
+- Nothing is staged or committed.
+
+## 2026-12-19 — S11: Multi-fault deterministic simulation
+
+### Completed
+
+- **Inspection:** the database fixture was blocked in five layers: fault
+  validation, propagation, health planner, log planner, and the redis-only
+  record and labelling (`docs/architecture/MULTI_FAULT_SIMULATION.md` §1).
+- **Simulation (ADR-019):** `database_connection_exhaustion`,
+  `application_latency_regression` and `payment_service_failure` run end to
+  end:
+  - typed faults, exact propagation, stream logs and observed health;
+  - per-category hidden records and an 8-rule evidence-role policy.
+
+  Redis bytes are unchanged (`3dd2dd35…`, GroundTruth `aa377431…`).
+- **Rules:** R7–R22 run only when no cache anchors, with single-proposal
+  arbitration. `rules-v1` diagnoses all four incidents and the validator
+  accepts each.
+- **Validator:** category rules for the three new categories. BUG-014
+  fixed: a latency regression was accepted without latency evidence.
+- **AI:** the bundles carry anchored non-cache candidates, and "competing"
+  is redefined for them.
+  - **Measured:** correct candidate reviewed 12 of 12, model agreed 6 of
+    12, accepted 0 of 12 (`s11_multi_fault_matrix.json`). No wrong
+    diagnosis was proposed, so the validator was not tested by these runs.
+  - **Reverted:** a category policy note in the prompt also gave 0 of 12
+    (`s11_policy_note_experiment.json`).
+- **Product:** the catalog now has four incidents. The API needed only its
+  rules description changed. Flutter fixtures were recaptured and its
+  tests no longer assume one incident.
+- **Tests:**
+  - Python: 3763 passed (+54).
+  - Flutter: 68 passed.
+  - Ruff and `flutter analyze`: clean.
+
+### Pending
+
+- Review ADR-019, the R7–R22 thresholds, and the new definition of
+  "competing".
+- The AI investigator does not reach an accepted diagnosis on any category
+  with qwen2.5:3b.
+- Nothing is staged or committed.
+
+## 2026-12-19 — S11 audit corrections
+
+### Completed
+
+- **H1 (BUG-015):** the validator's healthy-check rules are time-aware.
+  Payment and latency count healthy dependency checks only from the
+  earliest valid signal claim. A healthy database readiness or dependency
+  claim contradicts from the earliest unhealthy readiness or dependency
+  record in the sealed store, and stays valid before it. Redis unchanged.
+  The first version took the database onset from the cited claims, so
+  omitting an earlier unhealthy record could move it; the follow-up review
+  fixed that.
+- **M3:** branch tests for the arbitration tie, R7 `mixed`, non-cache
+  `competing`, and `_fault_groups`.
+- **M5:** corrected the overstated AI claims (review, agreement, claims,
+  acceptance kept apart; 0 of 12 accepted; the validator was not tested by
+  the AI runs).
+- **Deferred, documented:** M1 detection sensitivity, M2 precision caveat,
+  M4 completion-write failure (ADR-019, design doc §8).
+- **Tests:** Python 3781 passed; Flutter 68 passed; Ruff, format,
+  `flutter analyze`, `dart format`, `git diff --check` clean.
+
+### Pending
+
+- Review of the corrections. Nothing is staged or committed.

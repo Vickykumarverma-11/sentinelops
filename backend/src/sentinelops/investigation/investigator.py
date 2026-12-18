@@ -10,18 +10,34 @@ Before the graph starts it also refuses to run when LangSmith tracing is
 switched on in the environment (it would send prompts, which contain
 evidence, off the machine), and asks the model whether it is available
 (``ModelUnavailableError`` is raised, never turned into an outcome).
+
+S10.1: ``on_progress`` (optional) receives an ``InvestigationProgress`` after
+every graph step: the audit trail so far (tool steps, model turns, candidate
+analysis, reviews) and the settings. It never receives prompts, messages or
+the store. The graph runs exactly as before (``stream`` is what ``invoke``
+uses internally); a callback that raises is logged and ignored, so progress
+reporting can never change an investigation.
 """
 
 import hashlib
+import logging
 import os
 from collections.abc import Callable
+from dataclasses import dataclass
 
 from pydantic import BaseModel, ConfigDict
 
 from sentinelops.diagnostics.context import require_store_and_topology
 from sentinelops.diagnostics.errors import IncidentMismatchError
 from sentinelops.domain.identifiers import IncidentId
-from sentinelops.domain.investigation import InvestigationRecord, InvestigatorSettings
+from sentinelops.domain.investigation import (
+    CandidateAnalysis,
+    CandidateReview,
+    InvestigationRecord,
+    InvestigatorSettings,
+    ModelTurn,
+    TraceStep,
+)
 from sentinelops.domain.topology import ServiceTopology
 from sentinelops.evidence.store import SealedEvidenceStore
 from sentinelops.investigation.graph import (
@@ -42,6 +58,21 @@ TRACING_VARIABLES = (
     "LANGCHAIN_TRACING",
     "LANGCHAIN_TRACING_V2",
 )
+
+
+log = logging.getLogger(__name__)
+
+
+@dataclass(frozen=True, slots=True)
+class InvestigationProgress:
+    """The audit trail of a run so far: domain trace objects only, no prompts."""
+
+    investigation_id: str
+    trace_steps: tuple[TraceStep, ...]
+    model_turns: tuple[ModelTurn, ...]
+    candidate_analysis: CandidateAnalysis | None
+    reviews: tuple[CandidateReview, ...]
+    settings: InvestigatorSettings
 
 
 class InvestigationConfigError(Exception):
@@ -104,6 +135,7 @@ def investigate_with_model(
     clock: Callable[[], float] = monotonic,
     claim_mode: ClaimMode = ClaimMode.GROUNDED,
     strategy: Strategy = Strategy.RULES_GUIDED,
+    on_progress: Callable[[InvestigationProgress], None] | None = None,
 ) -> InvestigationRecord:
     """Run one bounded investigation and return its record (result + trace).
 
@@ -153,10 +185,37 @@ def investigate_with_model(
         incident_id=store.incident.id,
         started_at=clock(),
     )
-    final = build_graph(deps).invoke(
-        initial, config={"recursion_limit": limits.recursion_limit(), "callbacks": []}
-    )
-    record = final["record"]
+    final: dict = {}
+    for values in build_graph(deps).stream(
+        initial,
+        config={"recursion_limit": limits.recursion_limit(), "callbacks": []},
+        stream_mode="values",
+    ):
+        final = values
+        if on_progress is not None:
+            _report(on_progress, values, initial.investigation_id, settings)
+    record = final.get("record")
     if type(record) is not InvestigationRecord:
         raise RuntimeError("the investigation graph ended without a record")
     return record
+
+
+def _report(
+    on_progress: Callable[[InvestigationProgress], None],
+    values: dict,
+    investigation: str,
+    settings: InvestigatorSettings,
+) -> None:
+    try:
+        on_progress(
+            InvestigationProgress(
+                investigation_id=investigation,
+                trace_steps=tuple(values.get("trace_steps") or ()),
+                model_turns=tuple(values.get("model_turns") or ()),
+                candidate_analysis=values.get("candidate_analysis"),
+                reviews=tuple(values.get("reviews") or ()),
+                settings=settings,
+            )
+        )
+    except Exception:  # noqa: BLE001 - reporting must never change the investigation
+        log.warning("progress callback failed; the investigation continues", exc_info=True)

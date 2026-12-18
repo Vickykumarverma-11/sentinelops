@@ -1,5 +1,7 @@
 {
-  "run_id": "RUN-D8471F6E4FB042CC",
+  "run_id": "RUN-4EAAF4A88BA34979",
+  "run_status": "completed",
+  "complete": true,
   "investigation_id": "INV-B24046306894",
   "incident_id": "INC-AB4B24",
   "investigator": "rules-v1",

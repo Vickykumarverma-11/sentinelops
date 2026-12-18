@@ -46,10 +46,15 @@ class ApiClient {
   Future<Object?> get(String path, {Map<String, String>? query}) =>
       _send(() => _http.get(_uri(path, query), headers: _headers), timeout);
 
-  Future<Object?> post(String path, Object body, {Duration? timeout}) => _send(
+  Future<Object?> post(
+    String path,
+    Object body, {
+    Duration? timeout,
+    Map<String, String> headers = const {},
+  }) => _send(
     () => _http.post(
       _uri(path),
-      headers: {..._headers, 'Content-Type': 'application/json'},
+      headers: {..._headers, 'Content-Type': 'application/json', ...headers},
       body: jsonEncode(body),
     ),
     timeout ?? this.timeout,

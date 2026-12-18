@@ -8,6 +8,10 @@
   "window_start": "2026-12-03T10:00:00Z",
   "window_end": "2026-12-03T12:00:00Z",
   "fault_category": "database_connection_exhaustion",
+  "fault": {
+    "start_at": "2026-12-03T10:20:00Z",
+    "leaked_connections": 72
+  },
   "incident_title": "Request failures on order-service",
   "detected_at": "2026-12-03T10:30:00Z",
   "expected_outcome": "diagnose"

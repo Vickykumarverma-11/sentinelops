@@ -1,14 +1,23 @@
 {
-  "run_id": "RUN-6B868FDE96D6A0A0",
+  "run_id": "RUN-F01E6BF033BD2D26",
   "incident_id": "INC-AB4B24",
   "strategy": "ai",
   "investigator": "graph-v2",
   "investigation_id": "INV-E5D8A790CCA6",
   "status": "completed",
   "verdict": "diagnosed",
-  "started_at": "2026-12-18T14:22:18.717623Z",
-  "completed_at": "2026-12-18T14:22:18.743083Z",
-  "duration_ms": 25.5,
+  "terminal": true,
+  "created_at": "2026-12-18T17:15:32.643857Z",
+  "started_at": "2026-12-18T17:15:32.645138Z",
+  "completed_at": "2026-12-18T17:15:32.673990Z",
+  "updated_at": "2026-12-18T17:15:32.673990Z",
+  "duration_ms": 28.9,
+  "elapsed_ms": 28.9,
+  "poll_after_ms": null,
+  "progress": {
+    "tool_calls": 13,
+    "model_turns": 2
+  },
   "outcome": "diagnosed",
   "diagnosis": {
     "category": "redis_outage",
@@ -48,5 +57,6 @@
     "runtime": "test_double",
     "name": "scripted-double"
   },
-  "trace_available": true
+  "trace_available": true,
+  "trace_complete": true
 }

@@ -1,0 +1,7 @@
+{
+  "error": {
+    "code": "investigation_in_progress",
+    "message": "An AI investigation is already queued or running. Wait for it to finish.",
+    "fields": []
+  }
+}

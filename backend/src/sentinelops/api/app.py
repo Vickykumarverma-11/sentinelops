@@ -75,6 +75,9 @@ def create_app(
         )
         log.info("SentinelOps API ready: %d incident(s)", len(catalog))
         yield
+        # Not durable: worker threads die with the process, so unfinished runs
+        # are recorded as interrupted now (and again at the next startup).
+        app.state.services.investigations.shutdown()
 
     app = FastAPI(
         title="SentinelOps API",
@@ -88,7 +91,7 @@ def create_app(
         CORSMiddleware,
         allow_origins=list(settings.cors_origins),
         allow_methods=["GET", "POST"],
-        allow_headers=["Content-Type"],
+        allow_headers=["Content-Type", "Idempotency-Key"],
         allow_credentials=False,
     )
     install_error_handlers(app)

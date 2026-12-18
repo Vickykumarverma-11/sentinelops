@@ -7,7 +7,7 @@ import '../../models/investigation.dart';
 import '../../state/load_state.dart';
 import '../../widgets/common.dart';
 import '../dashboard/dashboard_screen.dart' show RunTile;
-import '../investigation/investigation_screen.dart';
+import '../../core/routes.dart';
 import 'investigation_launcher.dart';
 
 /// Incident details, the observable evidence summary, and investigation launch.
@@ -48,18 +48,12 @@ class _IncidentScreenState extends State<IncidentScreen> {
   }
 
   Future<void> _openRun(String runId, [InvestigationRun? run]) async {
-    await Navigator.of(context).push(
-      MaterialPageRoute<void>(
-        builder: (_) => InvestigationScreen(
-          repository: widget.repository,
-          runId: runId,
-          initialRun: run,
-        ),
-      ),
-    );
+    await Navigator.of(context)
+        .pushNamed<void>(Routes.investigation(runId), arguments: run);
     if (mounted) await _detail.load();
   }
 
+  /// The server accepts the run at once; the run screen follows it to the end.
   Future<void> _start() async {
     final run = await _launcher.start(widget.incidentId, _strategy);
     if (run != null && mounted) await _openRun(run.runId, run);
@@ -105,7 +99,8 @@ class _IncidentScreenState extends State<IncidentScreen> {
   Widget _launchCard(IncidentDetail detail) => ListenableBuilder(
     listenable: _launcher,
     builder: (context, _) {
-      final running = _launcher.isRunning;
+      final running = _launcher.isStarting;
+      final active = detail.recentRuns.where((r) => r.verdict.isActive);
       final selected = detail.strategies
           .where((s) => s.strategy == _strategy)
           .firstOrNull;
@@ -149,15 +144,18 @@ class _IncidentScreenState extends State<IncidentScreen> {
                       child: CircularProgressIndicator(strokeWidth: 2),
                     )
                   : const Icon(Icons.play_arrow),
-              label: Text(running ? 'Investigating…' : 'Start investigation'),
+              label: Text(running ? 'Starting…' : 'Start investigation'),
             ),
-            if (running) ...[
-              const SizedBox(height: 8),
-              Text(
-                _launcher.runningStrategy == Strategy.ai
-                    ? 'The local model is reviewing the evidence. This can take several minutes.'
-                    : 'Running the rules investigator…',
-                style: Theme.of(context).textTheme.bodySmall,
+            for (final run in active) ...[
+              const SizedBox(height: 12),
+              OutlinedButton.icon(
+                key: Key('active-run-${run.runId}'),
+                onPressed: () => _openRun(run.runId),
+                icon: const Icon(Icons.hourglass_top),
+                label: Text(
+                  'Open the ${run.verdict.label.toLowerCase()} '
+                  '${run.strategy == Strategy.ai ? 'AI' : 'rules'} investigation',
+                ),
               ),
             ],
             if (_launcher.error case final error?) ...[

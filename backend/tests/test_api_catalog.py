@@ -13,10 +13,11 @@ are searched for those values and for every hidden label word.
 import hashlib
 import json
 import shutil
+import threading
 
 import pytest
 from ai_doubles import ScriptedModel, careful_reviewer
-from api_support import build_catalog, client, simulate
+from api_support import build_catalog, client, simulate, simulate_all
 from conftest import approved_topology
 from test_diagnostics import BACKEND_DIR, SCENARIO_ID
 from test_t9_canaries import assert_structured_clean, assert_text_clean
@@ -28,7 +29,9 @@ CANARY_ID = "canary-s10-api-k4v9r2w7"
 
 
 def test_the_committed_catalog_equals_a_fresh_export(tmp_path):
-    fresh = write_catalog(tmp_path, topology=approved_topology(), stores=[simulate().store])
+    # S11: every scenario is exported (four incidents), not only the redis outage.
+    stores = [output.store for output in simulate_all()]
+    fresh = write_catalog(tmp_path, topology=approved_topology(), stores=stores)
     for path in fresh:
         assert (COMMITTED / path.name).read_bytes() == path.read_bytes(), path.name
     assert sorted(p.name for p in COMMITTED.iterdir()) == sorted(p.name for p in fresh)
@@ -36,16 +39,22 @@ def test_the_committed_catalog_equals_a_fresh_export(tmp_path):
 
 def test_the_committed_catalog_loads_and_holds_observable_data_only():
     catalog = IncidentCatalog.load(COMMITTED)
-    assert catalog.incident_ids() == ("INC-AB4B24",)
-    output = simulate()
-    hidden = {SCENARIO_ID, output.ground_truth.model_dump_json()}
+    outputs = simulate_all()
+    # S11: the four scenarios' incidents (was only INC-AB4B24).
+    assert catalog.incident_ids() == ("INC-012104", "INC-1D23BF", "INC-4C4B7E", "INC-AB4B24")
+    assert sorted(o.store.incident.id for o in outputs) == list(catalog.incident_ids())
+    scenario_ids = {o.ground_truth.scenario_id for o in outputs}
+    assert SCENARIO_ID in scenario_ids and len(scenario_ids) == 4
+    hidden = scenario_ids | {o.ground_truth.model_dump_json() for o in outputs}
     for path in COMMITTED.iterdir():
         text = path.read_text()
         for secret in hidden:
             assert secret not in text
-        assert_text_clean(text.replace(output.store.fingerprint, ""), {SCENARIO_ID})
+        for output in outputs:
+            text = text.replace(output.store.fingerprint, "")
+        assert_text_clean(text, scenario_ids)
     for path in COMMITTED.glob("*.store.json"):
-        assert_structured_clean(path.read_text(), {SCENARIO_ID})
+        assert_structured_clean(path.read_text(), scenario_ids)
 
 
 @pytest.fixture
@@ -116,7 +125,8 @@ def test_a_non_canonical_store_is_refused_even_with_a_matching_digest(catalog_co
     data = json.dumps(json.loads(path.read_bytes()), indent=1).encode()
     path.write_bytes(data)
     manifest = _manifest(catalog_copy)
-    manifest["incidents"][0]["sha256"] = hashlib.sha256(data).hexdigest()
+    (entry,) = [e for e in manifest["incidents"] if e["incident_id"] == "INC-AB4B24"]
+    entry["sha256"] = hashlib.sha256(data).hexdigest()
     _write_manifest(catalog_copy, manifest)
     with pytest.raises(CatalogError, match="not a valid sealed store"):
         IncidentCatalog.load(catalog_copy)
@@ -151,34 +161,69 @@ def canary():
 
 
 def test_no_hidden_value_reaches_any_response_or_the_database(tmp_path, canary):
+    """Every endpoint in every run state (queued, running with a partial trace, completed,
+    error with a partial trace), plus the SQLite files, holds no hidden value (S10.1)."""
+
     output, hidden = canary
     catalog_dir = build_catalog(tmp_path / "catalog", output)
     incident = output.store.incident.id
+    entered, opened = threading.Event(), threading.Event()
+
+    def gated(messages):
+        entered.set()
+        assert opened.wait(30)
+        return careful_reviewer(messages)
+
+    def crashing(messages):
+        raise RuntimeError("crash after the deterministic steps")
+
+    script = [careful_reviewer, gated, crashing]  # the first model serves the health probe
     responses = []
-    with client(tmp_path, catalog_dir, lambda: ScriptedModel([careful_reviewer])) as api:
+    with client(tmp_path, catalog_dir, lambda: ScriptedModel([script.pop(0)])) as api:
+        services = api.app.state.services
         responses.append(api.get("/api/v1/health"))
         responses.append(api.get("/api/v1/incidents"))
-        for strategy in ("rules", "ai"):
-            run = api.post(
-                "/api/v1/investigations", json={"incident_id": incident, "strategy": strategy}
-            )
-            responses.append(run)
-            run_id = run.json()["run_id"]
-            responses.append(api.get(f"/api/v1/investigations/{run_id}"))
-            responses.append(api.get(f"/api/v1/investigations/{run_id}/trace"))
+        ai = {"incident_id": incident, "strategy": "ai"}
+        accepted = api.post("/api/v1/investigations", json=ai, headers={"Idempotency-Key": "k" * 8})
+        responses.append(accepted)  # queued
+        run_id = accepted.json()["run_id"]
+        assert entered.wait(10)
+        responses.append(api.get(f"/api/v1/investigations/{run_id}"))  # running
+        responses.append(api.get(f"/api/v1/investigations/{run_id}/trace"))  # partial
+        responses.append(api.get("/api/v1/investigations"))
+        opened.set()
+        assert services.investigations.wait_idle()
+        responses.append(api.get(f"/api/v1/investigations/{run_id}"))  # completed
+        responses.append(api.get(f"/api/v1/investigations/{run_id}/trace"))
+        responses.append(
+            api.post("/api/v1/investigations", json=ai, headers={"Idempotency-Key": "k" * 8})
+        )  # repeated key
+        crashed = api.post("/api/v1/investigations", json=ai).json()["run_id"]
+        assert services.investigations.wait_idle()
+        responses.append(api.get(f"/api/v1/investigations/{crashed}"))  # error
+        responses.append(api.get(f"/api/v1/investigations/{crashed}/trace"))  # partial + error
+        rules_body = {"incident_id": incident, "strategy": "rules"}
+        rules = api.post("/api/v1/investigations", json=rules_body)
+        responses.append(rules)
+        assert services.investigations.wait_idle()
+        responses.append(api.get(f"/api/v1/investigations/{rules.json()['run_id']}"))
+        responses.append(api.get(f"/api/v1/investigations/{rules.json()['run_id']}/trace"))
         responses.append(api.get(f"/api/v1/incidents/{incident}"))
         responses.append(api.get("/api/v1/investigations"))
         responses.append(api.get("/api/openapi.json"))
-        database = api.app.state.services.repository.path
+        database = services.repository.path
 
-    assert all(r.status_code in (200, 201) for r in responses)
-    assert [r.json()["verdict"] for r in (responses[2], responses[5])] == ["diagnosed", "diagnosed"]
+    assert all(r.status_code in (200, 202) for r in responses), [r.status_code for r in responses]
+    states = [responses[i].json()["status"] for i in (2, 3, 6, 9, 11)]
+    assert states == ["queued", "running", "completed", "error", "queued"]
+    assert responses[4].json()["complete"] is False and responses[10].json()["complete"] is False
     for response in responses:
         assert_structured_clean(response.text, hidden)
         assert_text_clean(response.text, hidden)
-    stored = database.read_bytes().decode("utf-8", errors="ignore")
-    for secret in hidden:
-        assert secret not in stored
+    for path in database.parent.glob(database.name + "*"):  # the database, WAL and shared memory
+        stored = path.read_bytes().decode("utf-8", errors="ignore")
+        for secret in hidden:
+            assert secret not in stored, path.name
     # The store fingerprint is in the server-side manifest only.
     assert truth_fingerprint_only_in_manifest(catalog_dir, output.ground_truth.store_fingerprint)
 

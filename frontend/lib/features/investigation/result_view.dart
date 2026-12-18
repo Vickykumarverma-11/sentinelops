@@ -7,14 +7,18 @@ import '../../widgets/common.dart';
 /// The outcome of a run. A root cause is shown only when the server reports a
 /// validator-accepted diagnosis; every other ending says why there is none.
 class ResultView extends StatelessWidget {
-  const ResultView({super.key, required this.run});
+  const ResultView({super.key, required this.run, this.elapsed});
 
   final InvestigationRun run;
+
+  /// The live elapsed time of an active run (ticks while it runs).
+  final Duration? elapsed;
 
   @override
   Widget build(BuildContext context) => PageBody(
     children: [
       _VerdictBanner(run: run),
+      if (!run.terminal) _ProgressCard(run: run, elapsed: elapsed),
       if (run.diagnosis case final diagnosis?)
         _DiagnosisCard(diagnosis, run.confidence),
       if (run.explanation case final explanation?)
@@ -22,7 +26,7 @@ class ResultView extends StatelessWidget {
           title: run.verdict == Verdict.diagnosed
               ? 'Evidence-backed explanation'
               : 'Explanation',
-          child: SelectableText(explanation),
+          child: ReadableText(explanation),
         ),
       if (run.outcome != null) _EvidenceCard(run),
       SectionCard(
@@ -36,6 +40,7 @@ class ResultView extends StatelessWidget {
             if (run.model case final model?)
               InfoRow('Model', '${model.name} (${model.runtime})'),
             InfoRow('Investigation ID', run.investigationId ?? '—'),
+            InfoRow('Accepted', formatUtc(run.createdAt)),
             InfoRow('Started', formatUtc(run.startedAt)),
             InfoRow('Completed', formatUtc(run.completedAt)),
             InfoRow('Duration', formatDuration(run.durationMs)),
@@ -60,7 +65,8 @@ class _VerdictBanner extends StatelessWidget {
     Verdict.modelUnavailable =>
       'The local AI model was unavailable: no root cause is asserted',
     Verdict.error => 'The run stopped before producing a result',
-    Verdict.running => 'The investigation is still running',
+    Verdict.queued => 'The investigation is queued and will start shortly',
+    Verdict.running => 'The investigation is running',
     Verdict.unknown => 'Unrecognised result',
   };
 
@@ -194,5 +200,40 @@ class _IdList extends StatelessWidget {
         ),
       ),
     ],
+  );
+}
+
+class _ProgressCard extends StatelessWidget {
+  const _ProgressCard({required this.run, required this.elapsed});
+
+  final InvestigationRun run;
+  final Duration? elapsed;
+
+  @override
+  Widget build(BuildContext context) => SectionCard(
+    title: 'Progress',
+    child: Column(
+      crossAxisAlignment: CrossAxisAlignment.stretch,
+      children: [
+        const LinearProgressIndicator(key: Key('run-progress')),
+        const SizedBox(height: 12),
+        InfoRow(
+          'Elapsed',
+          run.startedAt == null ? 'Waiting to start' : formatElapsed(elapsed),
+        ),
+        InfoRow('Tool calls recorded', '${run.progress.toolCalls}'),
+        if (run.strategy == Strategy.ai)
+          InfoRow('Model turns recorded', '${run.progress.modelTurns}'),
+        const SizedBox(height: 8),
+        Text(
+          run.strategy == Strategy.ai
+              ? 'The local model is reviewing the evidence; this can take several '
+                    'minutes. The run continues on the server: you can leave or '
+                    'refresh this page and come back to it.'
+              : 'The rules investigator usually finishes in well under a second.',
+          style: Theme.of(context).textTheme.bodySmall,
+        ),
+      ],
+    ),
   );
 }

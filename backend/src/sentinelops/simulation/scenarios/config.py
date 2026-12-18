@@ -329,6 +329,61 @@ class RedisOutageFault(BaseModel):
         return self
 
 
+# --- S11: fault parameters of the other categories (ADR-019) -------------------------
+#
+# Each model has its own field set and forbids extra keys, so exactly one of
+# them (or ``RedisOutageFault``) accepts a given fault object; which one is
+# allowed for which category is checked by ``validate_fault_settings``. None of
+# them changes how a redis fault serialises.
+
+AddedLatencyMs = Annotated[FiniteFloat, Field(gt=0.0)]
+
+
+class _TimedFault(BaseModel):
+    model_config = ConfigDict(frozen=True, extra="forbid")
+
+    start_at: UtcDatetime
+    end_at: UtcDatetime | None = None
+
+    @model_validator(mode="after")
+    def _end_after_start(self) -> Self:
+        if self.end_at is not None and self.end_at <= self.start_at:
+            raise ValueError("fault end_at must be after start_at")
+
+        return self
+
+
+class DatabaseExhaustionFault(_TimedFault):
+    """A connection leak: ``leaked_connections`` pooled connections are never returned.
+
+    Whether that exhausts the pool depends on the healthy demand; propagation
+    rejects a leak that leaves enough working connections (ADR-019).
+    """
+
+    leaked_connections: ConnectionCount
+
+
+class LatencyRegressionFault(_TimedFault):
+    """An application service's own request processing slows by ``added_latency_ms``.
+
+    ``component_id`` is hidden configuration: which service regressed.
+    """
+
+    component_id: ServiceId
+    added_latency_ms: AddedLatencyMs
+
+
+class PaymentFailureFault(_TimedFault):
+    """payment-service fails ``error_fraction`` of its requests with its own error."""
+
+    error_fraction: FailingFraction
+
+
+FaultParameters = (
+    RedisOutageFault | DatabaseExhaustionFault | LatencyRegressionFault | PaymentFailureFault
+)
+
+
 # --- Profile -------------------------------------------------------------------------
 
 ProfileName = Annotated[

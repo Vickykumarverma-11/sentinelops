@@ -1,9 +1,18 @@
 """Deterministic rules-based investigator ``rules-v1`` (DOMAIN_MODEL.md §2: "Rules engine").
 
-The baseline the future LLM investigator will be compared with: same tools,
-same validator, same result and trace contracts (ADR-012). It is not an AI
-investigator. It supports one root-cause category, ``redis_outage``; any other
-failure ends in ``abstained / insufficient_evidence``.
+The baseline the LLM investigator is compared with: same tools, same
+validator, same result and trace contracts (ADR-012). It is not an AI
+investigator. Until S11 it assessed ``redis_outage`` only; since S11
+(ADR-019) it also assesses the other three categories, **only when no cache
+anchors**, so every redis record is unchanged (steps 2-7 below). Otherwise:
+
+8. ``fault_evaluation.evaluate_fault_candidates``: rules R7-R12
+   (``database_connection_exhaustion``), R13-R17 (``payment_service_failure``)
+   and R18-R22 (``application_latency_regression``) on every eligible component.
+9. ``fault_evaluation.arbitrate``: exactly one candidate the rules propose is
+   validated and concluded like a redis proposal; several →
+   ``abstained / contradictory_evidence``; none → ``abstained`` (contradictory
+   if an anchored candidate was contradicted, else insufficient).
 
 **Flow** (every tool call is a real call, recorded as a ``TraceStep``):
 
@@ -38,6 +47,11 @@ from sentinelops.diagnostics.context import require_store, require_store_and_top
 from sentinelops.diagnostics.dependencies import DependencyInspectionRequest, inspect_dependencies
 from sentinelops.diagnostics.error_patterns import ErrorPatternRequest, analyse_error_patterns
 from sentinelops.diagnostics.errors import DiagnosticError
+from sentinelops.diagnostics.fault_evaluation import (
+    FaultCandidate,
+    arbitrate,
+    evaluate_fault_candidates,
+)
 from sentinelops.diagnostics.health import (
     MAX_OBSERVATIONS_LIMIT,
     ServiceHealthRequest,
@@ -188,14 +202,7 @@ class _Run:
                 anchored.append((cache, findings, rules.group_assessments(findings)))
 
         if not anchored:
-            return self._abstain(
-                AbstentionReason.INSUFFICIENT_EVIDENCE,
-                f"{INVESTIGATOR} abstained: no cache service was repeatedly observed unhealthy "
-                f"({len(caches)} checked). This investigator supports only redis_outage; "
-                "the evidence does not support it, and no other category is assessed.",
-                (),
-                self._contradicting_ids(None),
-            )
+            return self._assess_other_categories(len(caches))
 
         if len(anchored) > 1:
             names = [cache for cache, _, _ in anchored]
@@ -233,15 +240,77 @@ class _Run:
     def _evaluate_cache(self, cache: str) -> list[rules.RuleFinding]:
         return evaluate_cache(cache, self.incident_id, self.topology, self.call)
 
+    def _assess_other_categories(self, cache_count: int) -> InvestigationRecord:
+        """Steps 8-9 of the module docstring (S11)."""
+
+        candidates = evaluate_fault_candidates(self.incident_id, self.topology, self.call)
+        for candidate in candidates:
+            for finding in candidate.findings:
+                self.evaluations.append(finding.evaluation(candidate.root_cause.component_id))
+        chosen, why = arbitrate(candidates)
+        anchored = [c for c in candidates if c.anchored]
+
+        if chosen is None:
+            if not anchored:
+                return self._abstain(
+                    AbstentionReason.INSUFFICIENT_EVIDENCE,
+                    f"{INVESTIGATOR} abstained: no cache service was repeatedly observed "
+                    f"unhealthy ({cache_count} checked), and none of the {len(candidates)} "
+                    "database, payment and latency candidates was anchored by its own "
+                    "signal.",
+                    (),
+                    self._contradicting_ids(None),
+                )
+            decisions = [c.decision() for c in anchored]
+            contradictory = sum(d.propose for d in decisions) > 1 or any(
+                d.abstention_reason is AbstentionReason.CONTRADICTORY_EVIDENCE for d in decisions
+            )
+            details = "; ".join(
+                f"{_label(c)}: {d.detail}" for c, d in zip(anchored, decisions, strict=True)
+            )
+            return self._abstain(
+                AbstentionReason.CONTRADICTORY_EVIDENCE
+                if contradictory
+                else AbstentionReason.INSUFFICIENT_EVIDENCE,
+                f"{INVESTIGATOR} abstained: {why} ({len(anchored)} anchored). {details}",
+                self._supporting_ids(None),
+                self._contradicting_ids(None),
+            )
+
+        groups = chosen.assessments()
+        proposal = ProposedDiagnosis(
+            root_cause=chosen.root_cause,
+            claims=tuple(
+                claim
+                for f in chosen.findings
+                if f.assessment is rules.S.SUPPORTS and groups[f.signal_group] is rules.S.SUPPORTS
+                for claim in f.claims
+            ),
+        )
+        return self._conclude(
+            proposal,
+            chosen.decision(),
+            _group_summary(groups),
+            groups_total=len(chosen.groups),
+            rule_ids=frozenset(f.rule_id for f in chosen.findings),
+        )
+
     # --- conclusions ---------------------------------------------------------------------
 
     def _conclude(
-        self, proposal: ProposedDiagnosis, decision: rules.Decision, summary: str
+        self,
+        proposal: ProposedDiagnosis,
+        decision: rules.Decision,
+        summary: str,
+        *,
+        groups_total: int = len(rules.SIGNAL_GROUPS),
+        rule_ids: frozenset[str] | None = None,
     ) -> InvestigationRecord:
         report = validate_diagnosis(proposal, store=self.store, topology=self.topology)
         cache = proposal.root_cause.component_id
+        category = proposal.root_cause.category.value
         contradicting = tuple(
-            sorted(set(self._contradicting_ids(cache)) | _report_contradictions(report))
+            sorted(set(self._contradicting_ids(cache, rule_ids)) | _report_contradictions(report))
         )
 
         if report.verdict is ValidationVerdict.REJECTED:
@@ -250,14 +319,14 @@ class _Run:
                 outcome=InvestigationOutcome.FAILED,
                 failure_reason=FailureReason.VALIDATION_REJECTED,
                 contradicting=contradicting,
-                explanation=f"{INVESTIGATOR} proposed redis_outage on {cache}, and the evidence "
+                explanation=f"{INVESTIGATOR} proposed {category} on {cache}, and the evidence "
                 f"validator rejected it ({len(report.rejections)} rejections: {codes}).",
                 proposal=proposal,
                 validation=report,
             )
 
         basis = ConfidenceBasis(
-            signal_groups_total=len(rules.SIGNAL_GROUPS),
+            signal_groups_total=groups_total,
             supported_groups=decision.supported,
             contradicting_groups=decision.contradicting,
             unique_claims=report.coverage.unique_claims,
@@ -272,7 +341,7 @@ class _Run:
             confidence=score,
             basis=basis,
             explanation=(
-                f"{INVESTIGATOR} diagnosed redis_outage on {cache} with confidence {score}. "
+                f"{INVESTIGATOR} diagnosed {category} on {cache} with confidence {score}. "
                 f"{summary}. {report.coverage.valid_claims} claims over "
                 f"{len(report.valid_evidence_ids)} evidence items passed validation. "
                 "Each observation shows a symptom; the hypothesis rests on the independent "
@@ -310,13 +379,16 @@ class _Run:
             )
         )
 
-    def _contradicting_ids(self, cache: str | None) -> tuple[str, ...]:
+    def _contradicting_ids(
+        self, cache: str | None, rule_ids: frozenset[str] | None = None
+    ) -> tuple[str, ...]:
         return tuple(
             sorted(
                 {
                     i
                     for e in self.evaluations
                     if cache in (None, e.component_id)
+                    and (rule_ids is None or e.rule_id in rule_ids)
                     for i in e.contradicting_evidence_ids
                 }
             )
@@ -501,6 +573,10 @@ def _evidence_ids(node: object) -> list[str]:
 
 def _report_contradictions(report: ValidationReport) -> set[str]:
     return {i for c in report.contradictions for i in c.contradicting_evidence_ids}
+
+
+def _label(candidate: FaultCandidate) -> str:
+    return f"{candidate.root_cause.category.value} on {candidate.root_cause.component_id}"
 
 
 def _group_summary(groups: dict[str, rules.SignalAssessment]) -> str:

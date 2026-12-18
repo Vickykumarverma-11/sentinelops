@@ -3,6 +3,8 @@ import 'dart:async';
 import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:http/http.dart' as http;
+import 'package:sentinelops_dashboard/core/routes.dart';
+import 'package:sentinelops_dashboard/data/sentinel_repository.dart';
 import 'package:sentinelops_dashboard/features/dashboard/dashboard_screen.dart';
 import 'package:sentinelops_dashboard/features/incident/incident_screen.dart';
 import 'package:sentinelops_dashboard/features/investigation/investigation_screen.dart';
@@ -10,7 +12,9 @@ import 'package:sentinelops_dashboard/main.dart';
 
 import 'support.dart';
 
-Widget host(Widget child) => MaterialApp(home: child);
+/// One screen inside an app with the real named routes, so screens can navigate.
+Widget host(Widget child, SentinelRepository repository) =>
+    MaterialApp(home: child, onGenerateRoute: Routes.generator(repository));
 
 Future<void> pumpApp(WidgetTester tester, FakeApi api) async {
   useLargeScreen(tester);
@@ -24,12 +28,11 @@ Future<void> pumpRun(
   String fixtureName,
 ) async {
   useLargeScreen(tester);
+  final repository = api.repository();
   await tester.pumpWidget(
     host(
-      InvestigationScreen(
-        repository: api.repository(),
-        runId: runIdOf(fixtureName),
-      ),
+      InvestigationScreen(repository: repository, runId: runIdOf(fixtureName)),
+      repository,
     ),
   );
   await tester.pumpAndSettle();
@@ -46,7 +49,15 @@ void main() {
         findsOneWidget,
       );
       expect(find.textContaining('INC-AB4B24 · order-service'), findsOneWidget);
-      expect(find.text('SEV3'), findsOneWidget);
+      // S11: all four incidents come from the API; two of them are sev3.
+      for (final title in [
+        'Checkout errors on order-service',
+        'Slow responses on order-service',
+        'Request failures on order-service',
+      ]) {
+        expect(find.text(title), findsOneWidget);
+      }
+      expect(find.text('SEV3'), findsNWidgets(2));
       expect(find.byType(RunTile), findsNWidgets(2));
       expect(find.text('Incidents available'), findsOneWidget);
       expect(find.text('API online · AI model ready'), findsOneWidget);
@@ -130,12 +141,11 @@ void main() {
   group('incident details', () {
     Future<void> pumpIncident(WidgetTester tester, FakeApi api) async {
       useLargeScreen(tester);
+      final repository = api.repository();
       await tester.pumpWidget(
         host(
-          IncidentScreen(
-            repository: api.repository(),
-            incidentId: 'INC-AB4B24',
-          ),
+          IncidentScreen(repository: repository, incidentId: 'INC-AB4B24'),
+          repository,
         ),
       );
       await tester.pumpAndSettle();
@@ -170,7 +180,7 @@ void main() {
       final button = find.byKey(const Key('start-investigation'));
       await tester.tap(button);
       await tester.pump();
-      expect(find.text('Investigating…'), findsOneWidget);
+      expect(find.text('Starting…'), findsOneWidget);
       expect(
         tester.widget<FilledButton>(find.byType(FilledButton)).onPressed,
         isNull,
@@ -179,15 +189,22 @@ void main() {
       await tester.pump();
       expect(api.count('POST', '/api/v1/investigations'), 1);
 
-      pending.complete(FakeApi.file('run_rules', 201));
-      await tester.pumpAndSettle();
+      pending.complete(FakeApi.file('run_queued', 202));
+      await tester.pumpAndSettle(); // queued -> polled -> completed
       expect(find.byType(InvestigationScreen), findsOneWidget);
       expect(find.text('Accepted root cause'), findsOneWidget);
       expect(api.count('POST', '/api/v1/investigations'), 1);
     });
 
     testWidgets('sends the selected strategy', (tester) async {
-      final api = FakeApi();
+      final running = runIdOf('run_running');
+      final api = FakeApi(
+        routes: {
+          // The accepted AI run has finished by the first poll.
+          'GET /api/v1/investigations/$running': (_) =>
+              FakeApi.json(fixtureAs('run_ai', running)),
+        },
+      );
       await pumpIncident(tester, api);
       await tester.tap(find.text('AI investigator'));
       await tester.pumpAndSettle();
@@ -223,12 +240,11 @@ void main() {
 
     testWidgets('an unknown incident shows the API error', (tester) async {
       useLargeScreen(tester);
+      final repository = FakeApi().repository();
       await tester.pumpWidget(
         host(
-          IncidentScreen(
-            repository: FakeApi().repository(),
-            incidentId: 'INC-000000',
-          ),
+          IncidentScreen(repository: repository, incidentId: 'INC-000000'),
+          repository,
         ),
       );
       await tester.pumpAndSettle();

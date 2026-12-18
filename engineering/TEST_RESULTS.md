@@ -1465,3 +1465,199 @@ Flutter 3.47.0 / Dart 3.13.0; Ollama (local), `qwen2.5:3b`.
 - One widget-test expectation used the wrong text for the model row (test
   bug).
 - BUG-006 and BUG-007.
+
+---
+
+## 2026-12-18 — S10.1: Browser E2E and API reliability
+
+**Baseline:** 3657 Python passed; 44 Flutter passed.
+
+| Command | Result |
+|---|---|
+| `pytest -q` (backend) | **3709 passed** in 27.56 s |
+| `ruff check .` | All checks passed! |
+| `ruff format --check .` | 150 files already formatted |
+| `flutter analyze` | No issues found! |
+| `flutter test` | **68 passed** (run twice, both green) |
+| `dart format --set-exit-if-changed lib test` | 0 changed |
+| `git diff --check` | exit 0 |
+| `export_incidents.py --check` | catalog is up to date |
+
+**New or rewritten Python tests:**
+- `test_api_lifecycle.py` (22): uses a gated model double.
+  - accepted before execution; polling; partial trace while running;
+  - concurrent rules runs; one AI at a time with rules responsive;
+  - slot release after every ending; rules with the model down;
+  - idempotent repeat, racing keys, reused key, malformed key;
+  - client going away; crash mid-run keeps the partial trace;
+  - model lost mid-run; failing progress writes;
+  - shutdown with a live worker; restart recovery;
+  - progress callback content and isolation.
+- `test_api_persistence.py` (45):
+  - every allowed and refused transition;
+  - partial traces;
+  - CHECK constraints;
+  - v1→v2 migration;
+  - 16-writer / 4-reader contention;
+  - a write lock held by another connection.
+- `test_api_catalog.py`: the canary leakage scan now covers queued,
+  running, partial, completed, error and repeated-key responses, plus the
+  database, WAL and SHM files.
+
+**Flutter:** `test/lifecycle_test.dart` (24):
+- models; start with URL routing; same key on retry;
+- new key per action; active-run button;
+- running state with ticking elapsed time and its semantics label;
+- poll interval; stop at a terminal state; 4 terminal transitions;
+- network failure with backoff and recovery; 404 stops polling;
+- minimum interval; refresh reopens the run; unknown URL;
+- previous run from the dashboard;
+- partial → complete trace; crashed partial trace.
+
+**Real-browser E2E** (headless Chrome 9223 via CDP, release build on
+`localhost:8080`, live uvicorn with Ollama `qwen2.5:3b`, scratch DB). All
+17 workflow steps passed; screenshots and `steps.json` are in the session
+scratchpad.
+- Steps 1–4: the dashboard and incident loaded from the API.
+- Steps 5–7: a double click on Start sent 1 POST and created 1 run.
+- Steps 8–11: diagnosed result; the trace showed 12 tool calls and
+  validation "Accepted: 23 valid".
+- Step 12: browser Back returned to the incident.
+- Steps 13–14: the AI run opened at `#/investigations/RUN-…`; elapsed
+  3 s → 11 s; the partial-trace tab opened mid-run.
+- Step 17a: a reload during the run kept the URL and the run (elapsed
+  11 s → 13 s, status running).
+- Steps 15–16: abstained after 151 s; the trace showed model reviews and
+  the final outcome.
+- Step 17b: a reload after completion reopened the saved run.
+- The dashboard listed both runs.
+- API log: 2 POSTs in total, 80 status polls of the AI run, no errors.
+
+**Performance** (live API, loopback, M-series Mac):
+
+| Measurement | Median | p95 | n |
+|---|---|---|---|
+| Rules POST accept (202) | 3.45 ms | 4.36 ms | 30 |
+| Rules server duration | 7.7 ms | 9.2 ms | 30 |
+| Rules accept → result seen by a client polling every 50 ms | 71.6 ms | 79.2 ms | 30 |
+| AI POST accept (202) | 2.25 ms | — | 1 |
+| AI total run | 140.2 s (perf), 151.2 s (E2E) | — | 2 |
+| GET run (completed) | 1.61 ms | 2.32 ms | 100 |
+| GET run while an AI run executes | 3.64 ms | 4.55 ms | 71 |
+| GET trace, rules / AI | 1.79 / 1.99 ms | 2.02 / 2.10 ms | 50 each |
+| GET partial trace while running | 2.69 ms | 3.75 ms | 14 |
+| SQLite create / mark_running / record_progress / complete / get | 0.69 / 0.62 / 0.71 / 0.82 / 0.73 ms | ≤ 1.01 ms | 200 each |
+
+Notes on the measurements:
+- The rules accept→result time is dominated by the 50 ms client sleep.
+- The AI totals are the model's own time.
+- Memory: the API process was 107 MB RSS after 32 rules and 3 AI runs.
+  Ollama `llama-server` was about 3.56 GB.
+- The peak API RSS during an AI run was **not** measured correctly: the
+  script sampled the wrapper shell. No figure is claimed.
+
+## 2026-12-19 — S11: Multi-fault deterministic simulation
+
+**Baseline:** 3709 Python passed; 68 Flutter passed (S10.1, uncommitted).
+
+| Command | Result |
+|---|---|
+| `pytest -q` (backend) | **3763 passed** in 35.00 s |
+| `ruff check .` | All checks passed! |
+| `ruff format --check .` | 160 files already formatted |
+| `flutter analyze` | No issues found! |
+| `flutter test` | **68 passed** |
+| `dart format --set-exit-if-changed lib test` | 0 changed |
+| `git diff --check` | exit 0 |
+| `export_incidents.py --check` | catalog is up to date (4 incidents) |
+
+**New Python tests (54):**
+- `test_multi_fault_simulation.py` (29):
+  - pins (incident, store and GroundTruth fingerprints);
+  - byte-identical second run;
+  - hash-seed subprocess (seeds 0 and 4242);
+  - redis unchanged through the dispatcher;
+  - GroundTruth and store consistency;
+  - component roles;
+  - unaffected services hold background evidence only;
+  - each design value in §4, and the contradicting observations (database
+    liveness healthy, no error-rate change in the latency scenario,
+    payment's own database check healthy);
+  - five refused configurations.
+- `test_multi_fault_diagnostics.py` (7):
+  - rules results and tool-call counts per incident;
+  - the redis store runs only R1–R6;
+  - R22, R14 and R15 contradict the symptomatic candidates;
+  - the guided bundles propose exactly one candidate.
+- `test_t9_multi_fault_canaries.py` (18, 6 per scenario): store bytes and
+  incident details, rules record, guided run, graph state per node, fresh
+  interpreter, non-vacuity.
+
+**Changed expectations, each justified in a comment:** the scenario config,
+loader, metadata, T7 fixture count, GroundTruth importers, simulation output
+hidden modules, latency validator (BUG-014), the two rules tests that
+expected an abstention on database evidence, and the API catalog (4
+incidents). In Flutter, `models_test`, `api_client_test` and
+`widgets_test` changed for 4 incidents.
+
+**AI evaluation** (local `qwen2.5:3b`, digest `357c53fb659c`, 3 runs per
+incident; `evaluation/reports/s11_multi_fault_matrix.json`):
+
+| Incident | `rules-v1` | `graph-v2` |
+|---|---|---|
+| Database exhaustion | diagnosed, correct | abstained ×3 (disagreed with the correct candidate) |
+| Latency regression | diagnosed, correct | failed ×3: validator `missing_category_signal` |
+| Payment failure | diagnosed, correct | failed ×3: `missing_category_signal` and `missing_dependency_health_evidence` |
+| Redis outage | diagnosed, correct | abstained ×3 (as in S9.2) |
+
+- **Stages:** correct candidate reviewed 12 of 12; model agreed 6 of 12
+  (latency, payment), disagreed 6 (database, redis); claims built 6;
+  validator accepted 0.
+- **Accepted diagnoses:** AI 0 of 12. No wrong diagnosis was proposed, so
+  this does not show the validator rejects wrong diagnoses; the audit found
+  it accepted temporally invalid evidence (BUG-015, fixed below).
+- **AI runtime:** 143.8–217.3 s mean per incident; rules under 0.02 s.
+- **Experiment, reverted:** a category policy note gave 0 of 12 again; on
+  latency it caused claim-construction refusals for misread statuses
+  (`s11_policy_note_experiment.json`).
+
+## 2026-12-19 — S11 audit corrections
+
+- **Python:** 3777 passed (3763 before; +14).
+  - `test_validator_temporal.py` (8, new; BUG-015): the three audit cases
+    (wrong payment and wrong latency diagnoses with pre-onset healthy checks
+    are rejected with `missing_dependency_health_evidence`; a correct
+    database diagnosis with a pre-fault healthy readiness check is accepted
+    with no contradiction), the database onset boundary on a synthetic store
+    that recovers, the no-onset case, correct payment and latency
+    diagnoses needing checks from the onset on, and the unchanged redis
+    rule.
+  - `test_multi_fault_diagnostics.py` (+6 branch tests): the arbitration tie
+    in either order, the tie through `rules-v1` (`contradictory_evidence`),
+    R7 `mixed` and R7 `supports`, non-cache `competing_candidates`, and
+    `graph._fault_groups`. Its scenario test no longer pins confidence
+    values and tool-call counts; it asserts the diagnosis, validator
+    acceptance and at least two supporting groups.
+- **Rules:** `rules-v1` still diagnoses all four incidents with 0 validator
+  rejections; redis fingerprints unchanged; `export_incidents.py --check`
+  up to date.
+- **Ruff:** check clean; format clean (161 files).
+- **Flutter:** analyze clean; 68 passed; `dart format` 0 changed.
+- **`git diff --check`:** clean.
+- **Not re-run:** the AI matrix. The fix only tightens the validator, so it
+  cannot raise the 0 of 12 accepted.
+
+### Follow-up: database onset from the store
+
+- **Python:** 3781 passed (+4 in `test_validator_temporal.py`: omitted
+  earliest unhealthy record, uncited intervening record (accepted, by
+  contract), genuine pre-fault healthy evidence, database liveness).
+- Reproduced before the fix: citing only the later unhealthy record plus an
+  intervening healthy check was **accepted**; with the earlier record cited,
+  rejected. After: both rejected.
+- `rules-v1` still diagnoses all four incidents with 0 rejections; the three
+  audit cases behave as before; the sensitivity probe script
+  (`audit_sensitivity.py`, 32 runs) is unchanged: 23 correct, 9 abstain, no
+  wrong diagnosis.
+- Ruff check and format clean; `export_incidents.py --check` up to date;
+  `git diff --check` clean.

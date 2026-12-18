@@ -188,7 +188,8 @@ def test_no_hard_coded_ceiling_in_production_code():
 # --- Existing fixture ----------------------------------------------------------------
 
 
-def test_database_exhaustion_fixture_is_unchanged():
+def test_database_exhaustion_fixture_is_pinned():
+    # S11 (ADR-019) added only the "fault" block; every earlier field is unchanged.
     assert json.loads(DB_FIXTURE.read_text(encoding="utf-8")) == {
         "scenario_id": "database-connection-exhaustion-01",
         "name": "Database Connection Exhaustion",
@@ -202,6 +203,7 @@ def test_database_exhaustion_fixture_is_unchanged():
         "window_start": "2026-12-03T10:00:00Z",
         "window_end": "2026-12-03T12:00:00Z",
         "fault_category": "database_connection_exhaustion",
+        "fault": {"start_at": "2026-12-03T10:20:00Z", "leaked_connections": 72},
         # S5.1 approved metadata.
         "incident_title": "Request failures on order-service",
         "detected_at": "2026-12-03T10:30:00Z",
@@ -218,7 +220,12 @@ def test_database_exhaustion_fixture_resolves_entirely_from_the_profile():
     assert dict(resolved.edges) == dict(PROPAGATION_PROFILE_V1.edges)
     assert resolved.resources == PROPAGATION_PROFILE_V1.resources
     assert resolved.fallback_protection == FallbackProtection(enabled=False)
-    assert resolved.fault is None
+    # S11: the fault (no profile default) resolves with an explicit end time.
+    assert resolved.fault.model_dump(mode="json") == {
+        "start_at": "2026-12-03T10:20:00Z",
+        "end_at": "2026-12-03T12:00:00Z",
+        "leaked_connections": 72,
+    }
 
 
 # --- Valid configurations ------------------------------------------------------------
@@ -486,7 +493,10 @@ def test_fallback_enabled_must_be_a_strict_bool(value):
             },
             "applies only to redis_outage",
         ),
-        ({"fault_category": "payment_service_failure"}, "fault parameters are not defined"),
+        (
+            {"fault_category": "payment_service_failure"},
+            "must be a PaymentFailureFault, got RedisOutageFault",
+        ),
         (
             {"fault": {"start_at": "2026-12-03T09:59:00Z", "failing_fraction": 1.0}},
             "inside the scenario window",
@@ -574,7 +584,7 @@ def test_resolved_config_round_trips_through_json():
             {"fault": {"start_at": WINDOW_START, "end_at": None, "failing_fraction": 1.0}},
             "explicit end_at",
         ),
-        ({"fault_category": "database_connection_exhaustion"}, "not defined"),
+        ({"fault_category": "database_connection_exhaustion"}, "must be a DatabaseExhaustionFault"),
         (
             {
                 "fault": None,

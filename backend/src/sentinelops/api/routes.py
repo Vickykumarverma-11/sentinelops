@@ -1,8 +1,9 @@
 """``/api/v1`` routes. Handlers validate, delegate to the services, and map to views.
 
-The handlers are plain ``def`` functions: FastAPI runs them in its thread
-pool, so a synchronous investigation (seconds for rules, minutes for a local
-model) does not block other requests such as the health check.
+The handlers are plain ``def`` functions run in FastAPI's thread pool. Since
+S10.1 none of them waits for an investigation: ``POST /investigations``
+persists a queued run and returns 202; the work happens in the service's
+worker threads, and clients poll ``GET /investigations/{run_id}``.
 """
 
 import re
@@ -10,7 +11,7 @@ from collections.abc import Callable
 from dataclasses import dataclass
 from typing import Annotated
 
-from fastapi import APIRouter, Depends, Query, Request, status
+from fastapi import APIRouter, Depends, Header, Query, Request, Response, status
 
 from sentinelops.api import schemas as s
 from sentinelops.api import views
@@ -21,10 +22,16 @@ from sentinelops.api.repository import (
     InvestigationRepository,
     RunNotFoundError,
 )
-from sentinelops.api.service import InvestigationBusyError, InvestigationService
+from sentinelops.api.service import (
+    IdempotencyConflictError,
+    InvestigationBusyError,
+    InvestigationService,
+    ServiceClosedError,
+)
 from sentinelops.investigation import ChatModel, ModelError
 
 _RUN_ID = re.compile(s.RUN_ID_PATTERN)
+IDEMPOTENCY_KEY_PATTERN = r"^[A-Za-z0-9_-]{8,64}$"
 _INCIDENT_ID = re.compile(s.INCIDENT_ID_PATTERN)
 
 
@@ -129,29 +136,57 @@ def list_investigations(
 @router.post(
     "/investigations",
     response_model=s.InvestigationView,
-    status_code=status.HTTP_201_CREATED,
-    responses={**_ERRORS, 409: {"model": s.ErrorResponse}},
+    status_code=status.HTTP_202_ACCEPTED,
+    responses={
+        **_ERRORS,
+        200: {"model": s.InvestigationView, "description": "Repeated idempotency key"},
+        409: {"model": s.ErrorResponse},
+        503: {"model": s.ErrorResponse},
+    },
 )
-def start_investigation(body: s.InvestigationRequest, services: ServicesDep) -> s.InvestigationView:
-    """Run an investigation synchronously and return the recorded run.
+def start_investigation(
+    body: s.InvestigationRequest,
+    services: ServicesDep,
+    response: Response,
+    idempotency_key: Annotated[
+        str | None, Header(alias="Idempotency-Key", pattern=IDEMPOTENCY_KEY_PATTERN)
+    ] = None,
+) -> s.InvestigationView:
+    """Accept an investigation and return the queued run at once (202).
 
-    201 for every run that was attempted, including one that ended in an
-    error (for example ``model_unavailable``): the run is recorded and its
-    ``status``/``verdict``/``error`` say what happened.
+    The run is persisted before this returns; poll ``GET
+    /investigations/{run_id}`` until ``terminal``. With an ``Idempotency-Key``
+    header, repeating the request returns the original run (200) instead of
+    starting another one.
     """
 
     _store(services, body.incident_id)
     try:
-        stored = services.investigations.run(body.incident_id, body.strategy)
+        submission = services.investigations.submit(
+            body.incident_id, body.strategy, request_key=idempotency_key
+        )
     except UnknownIncidentError:
         raise ApiError(404, "incident_not_found", "No incident with this ID.") from None
-    except InvestigationBusyError:
+    except IdempotencyConflictError:
         raise ApiError(
             409,
-            "investigation_in_progress",
-            "An AI investigation is already running. Wait for it to finish.",
+            "idempotency_key_reused",
+            "This Idempotency-Key was already used for a different investigation request.",
         ) from None
-    return views.investigation_view(stored)
+    except InvestigationBusyError as busy:
+        message = (
+            "An AI investigation is already queued or running. Wait for it to finish."
+            if busy.strategy == "ai"
+            else "Too many rules investigations are queued. Try again shortly."
+        )
+        raise ApiError(409, "investigation_in_progress", message) from None
+    except ServiceClosedError:
+        raise ApiError(
+            503, "shutting_down", "The API is shutting down and accepts no new runs."
+        ) from None
+    if not submission.created:
+        response.status_code = status.HTTP_200_OK
+    return views.investigation_view(submission.run)
 
 
 @router.get(
@@ -170,10 +205,10 @@ def get_investigation(run_id: str, services: ServicesDep) -> s.InvestigationView
 )
 def get_trace(run_id: str, services: ServicesDep) -> s.TraceView:
     stored = _stored_run(services, run_id)
-    if stored.record is None:
+    if not views.has_trace(stored):
         raise ApiError(
             404,
             "trace_not_available",
-            "This run ended before an investigation trace was produced.",
+            "This run ended before any investigation step was recorded.",
         )
     return views.trace_view(stored)

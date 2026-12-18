@@ -461,10 +461,16 @@ def test_latency_regression_needs_healthy_checks_on_every_dependency(store, topo
     all_four = [hc_claim(c) for c in first_round.values()]
     three = all_four[:-1]
 
-    assert codes(validate(store, topo, *all_four, root_cause=regression)) == []
+    # S11 (BUG-014): healthy dependencies alone no longer suffice; a latency
+    # regression also needs a valid latency increase, which this redis store
+    # (no latency effects) cannot provide. Acceptance with latency evidence is
+    # tested on the latency scenario in test_multi_fault_diagnostics.py.
+    assert codes(validate(store, topo, *all_four, root_cause=regression)) == [
+        "missing_category_signal"
+    ]
     report = validate(store, topo, *three, root_cause=regression)
-    assert codes(report) == ["missing_dependency_health_evidence"]
-    assert "redis-cache" in report.rejections[0].message
+    assert codes(report) == ["missing_category_signal", "missing_dependency_health_evidence"]
+    assert "redis-cache" in report.rejections[1].message
 
 
 def test_validator_rejects_hidden_and_duck_typed_inputs(redis_output, store, topo):
@@ -791,7 +797,10 @@ def test_cache_down_alone_is_insufficient():
 
 
 def test_another_failure_category_is_not_forced_into_redis():
-    # Database trouble, healthy cache: rules-v1 does not assess databases and abstains.
+    # Database trouble, healthy cache. Before S11 rules-v1 abstained here; since S11
+    # (ADR-019) it assesses databases when no cache anchors. Redis is still never
+    # forced: R1 contradicts, and the diagnosis is the database's, with a confidence
+    # that reflects the two of five signal groups actually observed.
     store = seal(
         [
             *[check(i, "database", _syn_at(5 * i), READINESS, UNHEALTHY) for i in (1, 2, 3)],
@@ -811,16 +820,17 @@ def test_another_failure_category_is_not_forced_into_redis():
     )
     record = run(store)
 
-    assert record.result.outcome is InvestigationOutcome.ABSTAINED
-    assert record.result.abstention_reason is AbstentionReason.INSUFFICIENT_EVIDENCE
-    assert "supports only redis_outage" in record.result.explanation
-    assert [s.tool_name for s in record.trace.steps] == [
-        "get_incident_details",
-        "get_service_health",
-    ]
-    (r1,) = record.trace.rule_evaluations
-    assert r1.assessment is S.CONTRADICTS
-    assert record.trace.proposed_diagnosis is None
+    assert record.result.outcome is InvestigationOutcome.DIAGNOSED
+    assert record.result.root_cause == RootCause(
+        category=RootCauseCategory.DATABASE_CONNECTION_EXHAUSTION, component_id="database"
+    )
+    assert record.result.confidence == 0.3333
+    r1 = record.trace.rule_evaluations[0]
+    assert (r1.rule_id, r1.assessment) == ("R1", S.CONTRADICTS)
+    assert record.trace.proposed_diagnosis.root_cause.category is not (
+        RootCauseCategory.REDIS_OUTAGE
+    )
+    assert record.trace.validation.verdict.value == "accepted"
 
 
 def test_no_evidence_at_all_abstains():
@@ -1184,8 +1194,9 @@ def test_a_single_unhealthy_check_is_not_an_outage():
         ]
     )
     record = run(store)
-    (r1,) = record.trace.rule_evaluations
+    r1 = record.trace.rule_evaluations[0]  # S11: the other families follow, unanchored
 
+    assert r1.rule_id == "R1"
     assert r1.assessment is S.NEUTRAL
     assert "1 unhealthy check of 2" in r1.detail
     assert record.result.abstention_reason is AbstentionReason.INSUFFICIENT_EVIDENCE

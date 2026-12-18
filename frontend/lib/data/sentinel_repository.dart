@@ -13,9 +13,6 @@ class SentinelRepository {
 
   final ApiClient _client;
 
-  /// A local model may need several minutes; the server bounds a run at 15.
-  static const investigationTimeout = Duration(minutes: 20);
-
   Future<Health> health() =>
       _read(_client.get('/api/v1/health'), Health.fromJson);
 
@@ -32,14 +29,19 @@ class SentinelRepository {
     (json) => json.list('runs', RunBrief.fromJson),
   );
 
+  /// Asks the server to start a run and returns it as accepted (`queued`), or,
+  /// for a repeated [requestKey], the run that key already started. The
+  /// server persists the run before answering; poll [investigation] for it.
   Future<InvestigationRun> startInvestigation(
     String incidentId,
-    Strategy strategy,
-  ) => _read(
-    _client.post('/api/v1/investigations', {
-      'incident_id': incidentId,
-      'strategy': strategy.wire,
-    }, timeout: investigationTimeout),
+    Strategy strategy, {
+    required String requestKey,
+  }) => _read(
+    _client.post(
+      '/api/v1/investigations',
+      {'incident_id': incidentId, 'strategy': strategy.wire},
+      headers: {'Idempotency-Key': requestKey},
+    ),
     InvestigationRun.fromJson,
   );
 

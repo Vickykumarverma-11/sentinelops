@@ -1,14 +1,13 @@
 import 'package:flutter/material.dart';
 
 import '../../core/format.dart';
+import '../../core/routes.dart';
 import '../../data/sentinel_repository.dart';
 import '../../models/health.dart';
 import '../../models/incident.dart';
 import '../../models/investigation.dart';
 import '../../state/load_state.dart';
 import '../../widgets/common.dart';
-import '../incident/incident_screen.dart';
-import '../investigation/investigation_screen.dart';
 
 typedef DashboardData = ({IncidentList incidents, List<RunBrief> runs});
 
@@ -55,9 +54,8 @@ class _DashboardScreenState extends State<DashboardScreen> {
     super.dispose();
   }
 
-  Future<void> _open(Widget screen) async {
-    await Navigator.of(context)
-        .push(MaterialPageRoute<void>(builder: (_) => screen));
+  Future<void> _open(String route) async {
+    await Navigator.of(context).pushNamed<void>(route);
     if (mounted) _refresh();
   }
 
@@ -98,12 +96,8 @@ class _DashboardScreenState extends State<DashboardScreen> {
                         for (final incident in data.incidents.incidents)
                           IncidentTile(
                             incident: incident,
-                            onTap: () => _open(
-                              IncidentScreen(
-                                repository: widget.repository,
-                                incidentId: incident.incidentId,
-                              ),
-                            ),
+                            onTap: () =>
+                                _open(Routes.incident(incident.incidentId)),
                           ),
                       ],
                     ),
@@ -120,12 +114,7 @@ class _DashboardScreenState extends State<DashboardScreen> {
                         for (final run in data.runs)
                           RunTile(
                             run: run,
-                            onTap: () => _open(
-                              InvestigationScreen(
-                                repository: widget.repository,
-                                runId: run.runId,
-                              ),
-                            ),
+                            onTap: () => _open(Routes.investigation(run.runId)),
                           ),
                       ],
                     ),
@@ -284,7 +273,8 @@ class RunTile extends StatelessWidget {
       '${run.runId}${run.incidentId == null ? '' : ' · ${run.incidentId}'}',
     ),
     subtitle: Text(
-      '${run.investigator ?? run.strategy.wire} · started ${formatUtc(run.startedAt)}',
+      '${run.investigator ?? run.strategy.wire} · '
+      '${run.startedAt == null ? 'queued ${formatUtc(run.createdAt)}' : 'started ${formatUtc(run.startedAt)}'}',
     ),
     trailing: VerdictPill(run.verdict),
   );

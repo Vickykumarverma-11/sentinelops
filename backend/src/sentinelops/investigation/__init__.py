@@ -39,6 +39,7 @@ from sentinelops.investigation.graph import (
 )
 from sentinelops.investigation.investigator import (
     InvestigationConfigError,
+    InvestigationProgress,
     ModelInvestigationRequest,
     investigate_with_model,
 )
@@ -61,6 +62,7 @@ __all__ = [
     "ChatMessage",
     "ChatModel",
     "InvestigationConfigError",
+    "InvestigationProgress",
     "InvestigatorLimits",
     "ModelError",
     "ModelIdentity",

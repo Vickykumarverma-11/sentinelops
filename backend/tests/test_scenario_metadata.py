@@ -84,7 +84,12 @@ def test_database_fixture_metadata(registry):
     assert scenario.incident_title == "Request failures on order-service"
     assert scenario.detected_at == datetime(2026, 12, 3, 10, 30, tzinfo=UTC)
     assert scenario.expected_outcome is ExpectedOutcome.DIAGNOSE
-    assert scenario.fault is None
+    # S11 (ADR-019): the fixture gained its fault; the metadata above is unchanged.
+    assert scenario.fault.model_dump(mode="json") == {
+        "start_at": "2026-12-03T10:20:00Z",
+        "end_at": None,
+        "leaked_connections": 72,
+    }
 
 
 @pytest.mark.parametrize("scenario_id", [REDIS_ID, DB_ID])

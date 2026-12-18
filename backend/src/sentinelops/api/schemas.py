@@ -9,6 +9,12 @@ Diagnosis safety: ``InvestigationView.diagnosis`` is filled only from
 ``InvestigationResult.root_cause``, which the domain allows only for the
 outcome ``diagnosed``, i.e. a proposal the deterministic validator accepted.
 A model's unvalidated hypothesis appears only in the trace, labelled as such.
+
+S10.1: runs are asynchronous. ``POST /investigations`` returns 202 with a
+``queued`` run; clients poll ``GET /investigations/{run_id}`` (the response's
+``poll_after_ms`` says how long to wait) until ``terminal`` is true. A
+running or failed run may carry a *partial* trace (``trace_complete`` false):
+the recorded steps so far, never a result.
 """
 
 from datetime import datetime
@@ -20,11 +26,19 @@ INCIDENT_ID_PATTERN = r"^INC-[0-9A-F]{6}$"
 RUN_ID_PATTERN = r"^RUN-[0-9A-F]{16}$"
 
 Strategy = Literal["rules", "ai"]
-RunStatus = Literal["running", "completed", "error"]
+RunStatus = Literal["queued", "running", "completed", "error"]
 Outcome = Literal["diagnosed", "abstained", "failed"]
 # What the dashboard shows: the outcome, with "model unavailable" and run
 # errors told apart from an investigation that ran and failed.
-Verdict = Literal["running", "diagnosed", "abstained", "failed", "model_unavailable", "error"]
+Verdict = Literal[
+    "queued",
+    "running",
+    "diagnosed",
+    "abstained",
+    "failed",
+    "model_unavailable",
+    "error",
+]
 
 
 class ApiModel(BaseModel):
@@ -83,7 +97,8 @@ class RunBrief(ApiModel):
     strategy: Strategy
     status: RunStatus
     verdict: Verdict
-    started_at: datetime
+    created_at: datetime
+    started_at: datetime | None  # None while queued
     completed_at: datetime | None
 
 
@@ -199,6 +214,13 @@ class ModelInfo(ApiModel):
     name: str
 
 
+class RunProgress(ApiModel):
+    """Counts of recorded trace objects so far (no content)."""
+
+    tool_calls: int
+    model_turns: int
+
+
 class InvestigationView(ApiModel):
     run_id: str
     incident_id: str
@@ -207,9 +229,15 @@ class InvestigationView(ApiModel):
     investigation_id: str | None
     status: RunStatus
     verdict: Verdict
-    started_at: datetime
+    terminal: bool  # completed or error: nothing about this run will change again
+    created_at: datetime
+    started_at: datetime | None
     completed_at: datetime | None
-    duration_ms: float | None
+    updated_at: datetime
+    duration_ms: float | None  # started -> completed, terminal runs only
+    elapsed_ms: float | None  # started -> now while running; the duration once terminal
+    poll_after_ms: int | None  # suggested wait before the next poll; None when terminal
+    progress: RunProgress
     outcome: Outcome | None
     diagnosis: Diagnosis | None
     confidence: Confidence | None
@@ -220,7 +248,8 @@ class InvestigationView(ApiModel):
     failure_reason: str | None
     error: RunError | None
     model: ModelInfo | None
-    trace_available: bool
+    trace_available: bool  # a full trace, or a partial one (see trace_complete)
+    trace_complete: bool  # the full trace of a completed run
 
 
 class RunListItem(RunBrief):
@@ -244,6 +273,7 @@ EventKind = Literal[
     "proposed_diagnosis",
     "validation",
     "final_decision",
+    "run_error",  # S10.1: the recorded error that ended an unfinished run
 ]
 
 
@@ -311,10 +341,12 @@ class ModelSettingsView(ApiModel):
 
 class TraceView(ApiModel):
     run_id: str
-    investigation_id: str
+    run_status: RunStatus
+    complete: bool  # False: a partial trace of a running or failed run, no result
+    investigation_id: str | None
     incident_id: str
-    investigator: str
-    final_outcome: Outcome
+    investigator: str | None
+    final_outcome: Outcome | None  # None for a partial trace
     ordering: str
     events: list[TraceEvent]
     candidates: list[CandidateView]

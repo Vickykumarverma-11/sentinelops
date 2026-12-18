@@ -51,13 +51,33 @@ from sentinelops.domain.incident import Incident
 from sentinelops.domain.topology import ServiceTopology
 from sentinelops.evidence.bundle import ObservableEvidence
 from sentinelops.evidence.store import EvidenceStore, SealedEvidenceStore
+from sentinelops.simulation.fault_labelling import (
+    fault_root_cause,
+    label_fault_components,
+    label_fault_evidence,
+)
+from sentinelops.simulation.fault_propagation import (
+    SUPPORTED_CATEGORIES as FAULT_CATEGORIES,
+)
+from sentinelops.simulation.fault_propagation import (
+    FaultPropagation,
+    compute_fault_propagation,
+)
 from sentinelops.simulation.ground_truth import (
+    DatabaseExhaustionRecord,
     GroundTruth,
+    LatencyRegressionRecord,
+    PaymentFailureRecord,
     PropagationRecord,
     validate_ground_truth,
     validate_ground_truth_store,
 )
 from sentinelops.simulation.health.generator import generate_health_checks
+from sentinelops.simulation.health_specs.observed import (
+    HEALTH_PROFILE_V1,
+    HealthProfile,
+    plan_observed_health_checks,
+)
 from sentinelops.simulation.health_specs.planner import plan_cache_outage_health_checks
 from sentinelops.simulation.labelling import (
     label_components,
@@ -70,6 +90,7 @@ from sentinelops.simulation.log_specs.profile import (
     LogProfile,
     validate_profile_intervals,
 )
+from sentinelops.simulation.log_specs.streams import plan_stream_logs
 from sentinelops.simulation.logs.generator import generate_log_events
 from sentinelops.simulation.metrics.baseline import DEFAULT_HEALTHY_BASELINE, HealthyBaseline
 from sentinelops.simulation.metrics.generator import (
@@ -81,10 +102,19 @@ from sentinelops.simulation.scenarios.config import (
     APPROVED_EDGE_ENDPOINTS,
     ScenarioConfigurationError,
 )
-from sentinelops.simulation.scenarios.models import ScenarioDefinition
+from sentinelops.simulation.scenarios.models import FaultCategory, ScenarioDefinition
 from sentinelops.simulation.scenarios.resolver import (
     ResolvedScenarioConfig,
     resolve_scenario_config,
+)
+
+# S11: a run's hidden propagation record is the redis fallback record or one of
+# the three fault records (ADR-019).
+_PROPAGATION_RECORDS = (
+    PropagationRecord,
+    DatabaseExhaustionRecord,
+    LatencyRegressionRecord,
+    PaymentFailureRecord,
 )
 
 
@@ -114,11 +144,16 @@ class SimulationRun:
         for name, value, expected in (
             ("observable", observable, ObservableEvidence),
             ("resolved_config", resolved_config, ResolvedScenarioConfig),
-            ("propagation", propagation, PropagationRecord),
+            ("propagation", propagation, _PROPAGATION_RECORDS),
             ("log_profile", log_profile, LogProfile),
         ):
             if not isinstance(value, expected):
-                raise TypeError(f"{name} must be a {expected.__name__}")
+                names = (
+                    " or ".join(t.__name__ for t in expected)
+                    if isinstance(expected, tuple)
+                    else expected.__name__
+                )
+                raise TypeError(f"{name} must be a {names}")
 
         # The only assignment ever accepted (see __setattr__).
         self._values = (observable, resolved_config, propagation, log_profile)
@@ -156,7 +191,14 @@ class SimulationRun:
         return self._values[1]
 
     @property
-    def propagation(self) -> PropagationRecord:
+    def propagation(
+        self,
+    ) -> (
+        PropagationRecord
+        | DatabaseExhaustionRecord
+        | LatencyRegressionRecord
+        | PaymentFailureRecord
+    ):
         """Hidden: the causal propagation record."""
 
         return self._values[2]
@@ -416,3 +458,204 @@ def simulate_cache_outage(
     validate_ground_truth(ground_truth, store=store, topology=topology)
 
     return SimulationOutput(store=store, ground_truth=ground_truth)
+
+
+# --- S11: the database, latency and payment faults (ADR-019) ---------------------------
+
+
+def _run_fault(
+    *,
+    scenario: ScenarioDefinition,
+    topology: ServiceTopology,
+    baseline: HealthyBaseline,
+    log_profile: LogProfile,
+    health_profile: HealthProfile,
+    sampling_interval: timedelta,
+) -> tuple[SimulationRun, FaultPropagation]:
+    if not isinstance(scenario, ScenarioDefinition):
+        raise TypeError("scenario must be a ScenarioDefinition")
+    if not isinstance(log_profile, LogProfile):
+        raise TypeError("log_profile must be a LogProfile")
+    if scenario.fault_category not in FAULT_CATEGORIES:
+        raise ScenarioConfigurationError(
+            f"run_fault_scenario does not handle '{scenario.fault_category.value}'"
+        )
+
+    validate_approved_topology(topology)
+    validate_profile_intervals(log_profile, sampling_interval)
+
+    config = resolve_scenario_config(scenario)
+    propagation = compute_fault_propagation(config, baseline)
+    incident_id = generate_incident_id(scenario.scenario_id, scenario.seed)
+    window = {"window_start": config.window_start, "window_end": config.window_end}
+
+    health_specs = plan_observed_health_checks(
+        incident_id=incident_id,
+        topology=topology,
+        baseline=baseline,
+        effects=propagation.effects,
+        sampling_interval=sampling_interval,
+        profile=health_profile,
+        **window,
+    )
+    snapshots = generate_metric_snapshots(
+        incident_id=incident_id,
+        topology=topology,
+        baseline=baseline,
+        interval=sampling_interval,
+        effects=propagation.effects,
+        **window,
+    )
+    log_specs = plan_stream_logs(
+        incident_id=incident_id,
+        topology=topology,
+        baseline=baseline,
+        effects=propagation.effects,
+        streams=propagation.streams,
+        events=propagation.events,
+        profile=log_profile,
+        sampling_interval=sampling_interval,
+        **window,
+    )
+    events = generate_log_events(
+        incident_id=incident_id, topology=topology, specs=log_specs, **window
+    )
+    health_checks = generate_health_checks(
+        incident_id=incident_id, topology=topology, specs=health_specs, **window
+    )
+    observable = ObservableEvidence(
+        incident_id=incident_id,
+        metric_snapshots=snapshots,
+        log_events=events,
+        health_checks=health_checks,
+        **window,
+    )
+    run = SimulationRun(
+        observable=observable,
+        resolved_config=config,
+        propagation=propagation.record,
+        log_profile=log_profile,
+    )
+    return run, propagation
+
+
+def run_fault_scenario(
+    *,
+    scenario: ScenarioDefinition,
+    topology: ServiceTopology,
+    baseline: HealthyBaseline = DEFAULT_HEALTHY_BASELINE,
+    log_profile: LogProfile = LOG_PROFILE_V1,
+    health_profile: HealthProfile = HEALTH_PROFILE_V1,
+    sampling_interval: timedelta = DEFAULT_SAMPLING_INTERVAL,
+) -> SimulationRun:
+    """Run a database, latency or payment scenario end to end (S11, ADR-019).
+
+    The same stages as ``run_cache_outage`` with the category-neutral planners:
+    ``fault_propagation`` → ``health_specs.observed`` → metric generator →
+    ``log_specs.streams`` → log and health generators. Raises
+    ``ScenarioConfigurationError`` for ``redis_outage`` (use
+    ``run_cache_outage``) and what the stages raise; nothing partial is returned.
+    """
+
+    run, _ = _run_fault(
+        scenario=scenario,
+        topology=topology,
+        baseline=baseline,
+        log_profile=log_profile,
+        health_profile=health_profile,
+        sampling_interval=sampling_interval,
+    )
+    return run
+
+
+def simulate_fault_scenario(
+    *,
+    scenario: ScenarioDefinition,
+    topology: ServiceTopology,
+    baseline: HealthyBaseline = DEFAULT_HEALTHY_BASELINE,
+    log_profile: LogProfile = LOG_PROFILE_V1,
+    health_profile: HealthProfile = HEALTH_PROFILE_V1,
+    sampling_interval: timedelta = DEFAULT_SAMPLING_INTERVAL,
+) -> SimulationOutput:
+    """Run, seal, label and validate a database, latency or payment scenario."""
+
+    run, propagation = _run_fault(
+        scenario=scenario,
+        topology=topology,
+        baseline=baseline,
+        log_profile=log_profile,
+        health_profile=health_profile,
+        sampling_interval=sampling_interval,
+    )
+    store = _seal(scenario, run.observable, topology)
+    root_cause = fault_root_cause(run.resolved_config, propagation)
+    ground_truth = GroundTruth(
+        scenario_id=scenario.scenario_id,
+        root_cause=root_cause,
+        expected_outcome=scenario.expected_outcome,
+        component_roles=label_fault_components(
+            root_cause=root_cause, propagation=propagation, topology=topology
+        ),
+        evidence_roles=label_fault_evidence(
+            store=store,
+            root_cause=root_cause,
+            config=run.resolved_config,
+            propagation=propagation,
+        ),
+        resolved_config=run.resolved_config,
+        propagation=run.propagation,
+        store_fingerprint=store.fingerprint,
+    )
+    validate_ground_truth(ground_truth, store=store, topology=topology)
+    return SimulationOutput(store=store, ground_truth=ground_truth)
+
+
+def _seal(
+    scenario: ScenarioDefinition, observable: ObservableEvidence, topology: ServiceTopology
+) -> SealedEvidenceStore:
+    """The same incident and sealing as ``simulate_cache_outage`` (S6)."""
+
+    incident = Incident(
+        id=observable.incident_id,
+        title=scenario.incident_title,
+        severity=scenario.severity,
+        status=IncidentStatus.OPEN,
+        reported_service_id=scenario.reported_service_id,
+        detected_at=scenario.detected_at,
+        window_start=observable.window_start,
+        window_end=observable.window_end,
+    )
+    builder = EvidenceStore(incident=incident, topology=topology)
+    for item in (*observable.metric_snapshots, *observable.log_events, *observable.health_checks):
+        builder.add(item)
+    return builder.seal()
+
+
+def simulate_scenario(
+    *,
+    scenario: ScenarioDefinition,
+    topology: ServiceTopology,
+    baseline: HealthyBaseline = DEFAULT_HEALTHY_BASELINE,
+    log_profile: LogProfile = LOG_PROFILE_V1,
+    sampling_interval: timedelta = DEFAULT_SAMPLING_INTERVAL,
+) -> SimulationOutput:
+    """Simulate any supported scenario: the redis path for ``redis_outage``, else S11's.
+
+    The redis path is exactly ``simulate_cache_outage``, so redis outputs and
+    fingerprints do not depend on this dispatcher.
+    """
+
+    if not isinstance(scenario, ScenarioDefinition):
+        raise TypeError("scenario must be a ScenarioDefinition")
+    simulate = (
+        simulate_cache_outage
+        if scenario.fault_category is FaultCategory.REDIS_OUTAGE
+        else simulate_fault_scenario
+    )
+    return simulate(
+        scenario=scenario,
+        topology=topology,
+        baseline=baseline,
+        log_profile=log_profile,
+        sampling_interval=sampling_interval,
+    )

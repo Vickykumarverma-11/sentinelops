@@ -17,6 +17,7 @@ import pickle
 import socket
 import threading
 import time
+from collections.abc import Callable
 from dataclasses import replace
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from types import SimpleNamespace
@@ -61,6 +62,7 @@ from sentinelops.evidence.store import SealedEvidenceStore
 from sentinelops.investigation import (
     ClaimMode,
     InvestigationConfigError,
+    InvestigationProgress,
     InvestigatorLimits,
     ModelInvestigationRequest,
     ModelReply,
@@ -1096,7 +1098,9 @@ def test_signature_admits_no_hidden_input():
         "clock",
         "claim_mode",
         "strategy",
+        "on_progress",  # S10.1: an output callback; it receives only trace objects
     }
+    assert hints["on_progress"] == Callable[[InvestigationProgress], None] | None
     assert hints["claim_mode"] is ClaimMode and hints["strategy"] is Strategy
     assert hints["store"] is SealedEvidenceStore and hints["topology"] is ServiceTopology
 

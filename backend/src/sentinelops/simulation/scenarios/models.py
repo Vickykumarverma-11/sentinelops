@@ -19,8 +19,12 @@ from sentinelops.domain.identifiers import ServiceId
 from sentinelops.domain.incident import TITLE_MAX_LENGTH, TITLE_MIN_LENGTH
 from sentinelops.simulation.scenarios.config import (
     DEFAULT_PROPAGATION_PROFILE,
+    DatabaseExhaustionFault,
     EdgeOverrides,
     FallbackProtection,
+    FaultParameters,
+    LatencyRegressionFault,
+    PaymentFailureFault,
     ProfileName,
     RedisOutageFault,
     ResourcesOverride,
@@ -144,27 +148,41 @@ def validate_scenario_window(window_start: datetime, window_end: datetime) -> No
         raise ValueError("scenario window must not exceed 6 hours")
 
 
+# S11 (ADR-019): the fault parameter model each category accepts.
+FAULT_MODEL_BY_CATEGORY: dict[FaultCategory, type] = {
+    FaultCategory.REDIS_OUTAGE: RedisOutageFault,
+    FaultCategory.DATABASE_CONNECTION_EXHAUSTION: DatabaseExhaustionFault,
+    FaultCategory.APPLICATION_LATENCY_REGRESSION: LatencyRegressionFault,
+    FaultCategory.PAYMENT_SERVICE_FAILURE: PaymentFailureFault,
+}
+
+
 def validate_fault_settings(
     fault_category: FaultCategory,
     window_start: datetime,
     window_end: datetime,
-    fault: RedisOutageFault | None,
+    fault: FaultParameters | None,
     fallback_protection: FallbackProtection | None,
 ) -> None:
     """Rules shared by ``ScenarioDefinition`` and the resolved configuration.
 
-    - Only ``redis_outage`` has fault parameters so far. They are optional in
-      a scenario file; propagation rejects a ``redis_outage`` without them
-      (M7 Stage 3, G4; ``simulation.propagation``).
+    - Each category has its own fault parameter model
+      (``FAULT_MODEL_BY_CATEGORY``; S11, ADR-019); a fault of another
+      category's model is rejected. Fault parameters are optional in a
+      scenario file; propagation rejects a run without them (M7 Stage 3, G4).
     - Fallback protection may be enabled only for ``redis_outage`` (ADR-004 R1).
     - The fault lies inside the scenario window: it starts in
       ``[window_start, window_end)`` and ends no later than ``window_end``.
     """
 
     is_redis_outage = fault_category is FaultCategory.REDIS_OUTAGE
+    expected_model = FAULT_MODEL_BY_CATEGORY[fault_category]
 
-    if not is_redis_outage and fault is not None:
-        raise ValueError(f"fault parameters are not defined for '{fault_category.value}'")
+    if fault is not None and type(fault) is not expected_model:
+        raise ValueError(
+            f"fault parameters of '{fault_category.value}' must be a "
+            f"{expected_model.__name__}, got {type(fault).__name__}"
+        )
 
     if not is_redis_outage and fallback_protection is not None and fallback_protection.enabled:
         raise ValueError("fallback protection applies only to redis_outage scenarios")
@@ -219,7 +237,7 @@ class ScenarioDefinition(BaseModel):
     edges: EdgeOverrides | None = None
     resources: ResourcesOverride | None = None
     fallback_protection: FallbackProtection | None = None
-    fault: RedisOutageFault | None = None
+    fault: FaultParameters | None = None
 
     @model_validator(mode="after")
     def validate_window(self) -> Self:

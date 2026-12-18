@@ -145,23 +145,44 @@ class InfoRow extends StatelessWidget {
   final String value;
 
   @override
-  Widget build(BuildContext context) => Padding(
-    padding: const EdgeInsets.symmetric(vertical: 3),
-    child: Row(
-      crossAxisAlignment: CrossAxisAlignment.start,
-      children: [
-        SizedBox(
-          width: 160,
-          child: Text(
-            label,
-            style: TextStyle(
-              color: Theme.of(context).colorScheme.onSurfaceVariant,
+  Widget build(BuildContext context) => Semantics(
+    // SelectableText is not exposed to assistive technology on the web: name the
+    // row and its value explicitly so screen readers (and browser tests) read them.
+    label: '$label: $value',
+    excludeSemantics: true,
+    child: Padding(
+      padding: const EdgeInsets.symmetric(vertical: 3),
+      child: Row(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          SizedBox(
+            width: 160,
+            child: Text(
+              label,
+              style: TextStyle(
+                color: Theme.of(context).colorScheme.onSurfaceVariant,
+              ),
             ),
           ),
-        ),
-        Expanded(child: SelectableText(value)),
-      ],
+          Expanded(child: SelectableText(value)),
+        ],
+      ),
     ),
+  );
+}
+
+/// Selectable text that assistive technology can also read.
+class ReadableText extends StatelessWidget {
+  const ReadableText(this.text, {super.key, this.style});
+
+  final String text;
+  final TextStyle? style;
+
+  @override
+  Widget build(BuildContext context) => Semantics(
+    label: text,
+    excludeSemantics: true,
+    child: SelectableText(text, style: style),
   );
 }
 
@@ -228,6 +249,7 @@ class SeverityPill extends StatelessWidget {
     icon: Icons.power_off,
   ),
   Verdict.error => (color: Colors.red.shade900, icon: Icons.report_outlined),
+  Verdict.queued => (color: Colors.blueGrey, icon: Icons.schedule),
   Verdict.running => (color: Colors.indigo, icon: Icons.hourglass_top),
   Verdict.unknown => (color: Colors.grey, icon: Icons.help),
 };
