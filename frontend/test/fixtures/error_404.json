@@ -1,0 +1,7 @@
+{
+  "error": {
+    "code": "incident_not_found",
+    "message": "No incident with this ID.",
+    "fields": []
+  }
+}

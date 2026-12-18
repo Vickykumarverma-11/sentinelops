@@ -1,0 +1,26 @@
+{
+  "run_id": "RUN-482F73ECF85BEA32",
+  "incident_id": "INC-AB4B24",
+  "strategy": "ai",
+  "investigator": "graph-v2",
+  "investigation_id": "INV-E5D8A790CCA6",
+  "status": "completed",
+  "verdict": "failed",
+  "started_at": "2026-12-18T14:22:18.883650Z",
+  "completed_at": "2026-12-18T14:22:18.904480Z",
+  "duration_ms": 20.8,
+  "outcome": "failed",
+  "diagnosis": null,
+  "confidence": null,
+  "explanation": "graph-v2 (model scripted-double via test_double) failed (validation_rejected): the claim constructor refused 1 of 9 proposals (['interpretation_not_supported']); no claim was built or validated. No root cause is asserted; the rejected model proposal is kept in the trace. Model explanation (model-generated, not verified): the cache failed",
+  "supporting_evidence_ids": [],
+  "contradicting_evidence_ids": [],
+  "abstention_reason": null,
+  "failure_reason": "validation_rejected",
+  "error": null,
+  "model": {
+    "runtime": "test_double",
+    "name": "scripted-double"
+  },
+  "trace_available": true
+}

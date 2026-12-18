@@ -1,0 +1,26 @@
+{
+  "run_id": "RUN-ADE604446774BC8C",
+  "incident_id": "INC-AB4B24",
+  "strategy": "ai",
+  "investigator": "graph-v2",
+  "investigation_id": "INV-E5D8A790CCA6",
+  "status": "completed",
+  "verdict": "abstained",
+  "started_at": "2026-12-18T14:22:18.954522Z",
+  "completed_at": "2026-12-18T14:22:18.973389Z",
+  "duration_ms": 18.9,
+  "outcome": "abstained",
+  "diagnosis": null,
+  "confidence": null,
+  "explanation": "graph-v2 (model scripted-double via test_double) abstained: the model reviewed C1 (insufficient) and abstained (insufficient_evidence). No root cause is asserted. Model explanation (model-generated, not verified): the evidence is not enough",
+  "supporting_evidence_ids": [],
+  "contradicting_evidence_ids": [],
+  "abstention_reason": "insufficient_evidence",
+  "failure_reason": null,
+  "error": null,
+  "model": {
+    "runtime": "test_double",
+    "name": "scripted-double"
+  },
+  "trace_available": true
+}

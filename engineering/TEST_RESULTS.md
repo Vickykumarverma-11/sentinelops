@@ -1408,3 +1408,60 @@ passed** (IMPLEMENTATION_LOG, S9 entry).
 - 27 model investigations: 9 plain and 18 injected.
 - Report: `evaluation/reports/s9_2_guided_comparison.json`.
 - Three earlier inspection runs used a scratch script.
+
+---
+
+## 2026-12-18 — S10: FastAPI backend and Flutter Web dashboard
+
+Environment: Python 3.13.18, pytest 9.2.0, ruff 0.17.6, pydantic 2.14.4,
+fastapi 0.168.3, starlette 1.10.0, uvicorn 0.58.0, httpx 0.29.0;
+Flutter 3.47.0 / Dart 3.13.0; Ollama (local), `qwen2.5:3b`.
+
+**Baseline before changes:** `pytest -q` → 3546 passed in 21.74 s.
+
+**New Python tests (111):**
+- `test_api.py` (69):
+  - routes, health, CORS, settings;
+  - rules and AI runs, all endings;
+  - safe errors, corrupted records, restart and interrupted runs;
+  - isolation subprocess;
+  - Flutter fixture contract.
+- `test_api_persistence.py` (22): schema, round trip, UTC, constraints,
+  migrations, corruption.
+- `test_api_catalog.py` (20):
+  - committed catalog equals a fresh export;
+  - tamper and traversal refusals;
+  - canary leakage scan of every response and the SQLite file.
+
+**Results:**
+
+| Command | Result |
+|---|---|
+| `pytest -q` (backend) | **3657 passed** in 24.80 s |
+| `ruff check .` (backend) | All checks passed! |
+| `ruff format --check .` (backend) | 149 files already formatted |
+| `git diff --check` | no output, exit 0 (tracked files); new files checked separately for trailing whitespace: none |
+| `scripts/export_incidents.py --check` | catalog is up to date |
+| `flutter analyze` | No issues found! |
+| `flutter test` | **44 passed** |
+| `dart format --set-exit-if-changed lib test` | 0 changed |
+| `flutter build web --release --no-web-resources-cdn` | Built `build/web` |
+
+**Live end-to-end (uvicorn + Ollama, scratch database):**
+- `GET /api/v1/health`: status ok, 1 incident, model available.
+- CORS: preflight from `http://localhost:8080` allowed;
+  `http://evil.example` got no `Access-Control-Allow-Origin`.
+- Rules run: 201, `diagnosed`, `redis_outage` / `redis-cache`, confidence
+  0.8333, 7.7 ms.
+- AI run: 201, `abstained / insufficient_evidence`, 150996 ms. 15 tool calls
+  (3 errors), 5 model turns, 5 reviews. No diagnosis shown.
+- Flutter release build in headless Chrome at `http://localhost:8080`: the
+  dashboard rendered the incident and both runs. The API log shows the
+  browser's GET requests.
+
+**Errors found while testing, and fixed:**
+- A slice in the leakage test picked a trace response instead of the second
+  run (test bug).
+- One widget-test expectation used the wrong text for the model row (test
+  bug).
+- BUG-006 and BUG-007.

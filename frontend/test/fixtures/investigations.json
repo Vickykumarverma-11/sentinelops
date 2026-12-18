@@ -1,0 +1,26 @@
+{
+  "runs": [
+    {
+      "run_id": "RUN-6B868FDE96D6A0A0",
+      "strategy": "ai",
+      "status": "completed",
+      "verdict": "diagnosed",
+      "started_at": "2026-12-18T14:22:18.717623Z",
+      "completed_at": "2026-12-18T14:22:18.743083Z",
+      "incident_id": "INC-AB4B24",
+      "investigator": "graph-v2",
+      "outcome": "diagnosed"
+    },
+    {
+      "run_id": "RUN-D8471F6E4FB042CC",
+      "strategy": "rules",
+      "status": "completed",
+      "verdict": "diagnosed",
+      "started_at": "2026-12-18T14:22:18.705783Z",
+      "completed_at": "2026-12-18T14:22:18.711989Z",
+      "incident_id": "INC-AB4B24",
+      "investigator": "rules-v1",
+      "outcome": "diagnosed"
+    }
+  ]
+}

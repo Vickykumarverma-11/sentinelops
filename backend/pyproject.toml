@@ -12,12 +12,17 @@ dependencies = [
     # S9: the investigator graph (sentinelops.investigation only; T1). Ollama is
     # reached with the standard library, so no LangChain/Ollama integration package.
     "langgraph>=1.3,<2.0",
+    # S10: the local HTTP API (sentinelops.api only).
+    "fastapi>=0.115,<1.0",
+    "uvicorn>=0.30,<1.0",
 ]
 
 [project.optional-dependencies]
 dev = [
     "pytest>=8.0,<10.0",
     "ruff>=0.14,<1.0",
+    # S10: fastapi.testclient needs httpx.
+    "httpx>=0.27,<1.0",
 ]
 
 [tool.hatch.build.targets.wheel]

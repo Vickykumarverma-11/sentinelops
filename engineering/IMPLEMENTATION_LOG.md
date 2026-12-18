@@ -4100,3 +4100,75 @@ The exploratory path is unchanged (agent → … → diagnose).
 - The verdict and recommendation fields are redundant.
 - Injection was not exercised against the real model in graph-v2, because
   no log query succeeded.
+
+---
+
+## 2026-12-18 — S10: FastAPI backend and Flutter Web dashboard
+
+**Repository state found:** `main` at `9f5a65c` ("feat: add diagnostics and AI
+investigation pipeline"), working tree clean, up to date with `origin/main`.
+S7–S9.2 were committed, although PROJECT_OVERVIEW and the ADR index still
+called them uncommitted (corrected). There was no Flutter project, and FastAPI
+was not installed.
+
+### Backend (`backend/src/sentinelops/api/`)
+
+| Module | Role |
+|---|---|
+| `settings.py` | `Settings.from_env()`: DB path, catalog dir, CORS origins, Ollama model and URL; loopback-only validation |
+| `catalog.py` | `IncidentCatalog.load` / `write_catalog`: manifest, topology, canonical store files, SHA-256 check, file-name pattern (no path traversal) |
+| `repository.py` | SQLite `InvestigationRepository`: schema v1, start/complete/fail, get (re-validates the record), list, interrupted-run recovery |
+| `service.py` | `InvestigationService.run`: rules or AI, safe error codes, one AI run at a time |
+| `schemas.py` | API request/response models (extra fields forbidden) |
+| `views.py` | Store, record and trace mapping; trace event ordering |
+| `routes.py` | `/api/v1` handlers |
+| `errors.py` | Error envelope and handlers |
+| `app.py` | `create_app(settings, model_factory)`, lifespan, CORS |
+
+Routes:
+
+- `GET /api/v1/health`
+- `GET /api/v1/incidents`
+- `GET /api/v1/incidents/{incident_id}`
+- `POST /api/v1/investigations`
+- `GET /api/v1/investigations` (`limit`, `incident_id`)
+- `GET /api/v1/investigations/{run_id}`
+- `GET /api/v1/investigations/{run_id}/trace`
+
+Other backend changes:
+
+- `scripts/export_incidents.py` (`--check` for drift).
+- `pyproject.toml`: `fastapi`, `uvicorn`, and dev `httpx`.
+
+### Frontend (`frontend/`)
+
+- `core/`: `AppConfig` (`SENTINELOPS_API_URL`), `ApiClient` (timeouts,
+  error mapping), `JsonReader` (typed, path-reporting parsing), formatters.
+- `models/`: health, incident, investigation, trace.
+- `data/sentinel_repository.dart`, `state/load_state.dart`.
+- `features/`: `dashboard`, `incident` (with `InvestigationLauncher`, which
+  ignores a second start while one is in flight), `investigation` (result
+  and trace views).
+- `test/`: models, API client and repository, widgets. Fixtures are real API
+  responses.
+
+### Results
+
+- Live API with real Ollama:
+  - rules-v1: `diagnosed` `redis_outage` / `redis-cache`, confidence 0.8333,
+    7.7 ms.
+  - graph-v2: `abstained / insufficient_evidence`, 150996 ms. The model
+    answered "insufficient" with recommendation "diagnosis" (the S9.2
+    inconsistency).
+  - The live trace had 15 tool calls (3 refused model requests), 5 model
+    turns, 1 format retry and 1 review refused for a fabricated evidence ID.
+- The headless Chrome screenshot of the release build showed the incident and
+  both runs fetched from the API.
+
+### Known limitations
+
+- One runnable incident. The AI investigator still abstains on it with the
+  3B model.
+- Synchronous AI runs hold an HTTP request for minutes. No cancellation.
+- The incident lifecycle status is not advanced by runs.
+- No authentication: local development only, loopback CORS.

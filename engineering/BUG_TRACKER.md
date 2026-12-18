@@ -122,3 +122,38 @@
     checks every generated database snapshot.
 - **Lesson:** a designed value needs its derivation written as a formula that
   a test can recompute, not as prose.
+
+---
+
+## BUG-005: Project status documents disagreed with Git about S7–S9.2
+
+- **Found:** 2026-12-18, S10 repository inspection.
+- **Status:** Fixed (2026-12-18).
+- **Symptom:** PROJECT_OVERVIEW said S7–S9.2 were "implemented, not
+  committed", and the ADR index omitted ADR-016. `git log` shows them in
+  `9f5a65c` and the tree was clean.
+- **Root cause:** status lines were written before the commit and not
+  updated after it.
+- **Fix:** status corrected with the commit hash. ADR-016 and ADR-017 added
+  to the index.
+- **Lesson:** verify status claims against `git log` at the start of a
+  milestone.
+
+## BUG-006: Expected "model unavailable" logged a full traceback
+
+- **Found:** 2026-12-18, S10 smoke test with Ollama stopped.
+- **Status:** Fixed (2026-12-18).
+- **Symptom:** every AI run without Ollama printed a multi-screen urllib
+  traceback in the server log. The client response was correct and safe.
+- **Fix:** `ModelUnavailableError` and `InvestigationConfigError` are logged
+  as one warning line. Tracebacks are kept for unexpected errors only.
+
+## BUG-007: Incident detail lacked the strategy descriptions the UI needs
+
+- **Found:** 2026-12-18, while building the Flutter incident screen.
+- **Status:** Fixed (2026-12-18).
+- **Symptom:** the investigator selector needed labels and descriptions that
+  only `GET /incidents` returned. The alternative was hard-coding them in
+  Flutter.
+- **Fix:** `IncidentDetail.strategies` added, and the fixtures re-captured.
+  The fixture contract test covers it.

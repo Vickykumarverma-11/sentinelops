@@ -1097,3 +1097,32 @@ M7 Stage 4 (T7), after the developer approves.
   the recommendation from the verdict, would remove the 3B model's
   inconsistency. That is a contract change, so it needs review.
 - Nothing is staged or committed.
+
+## 2026-12-18 — S10: First Working Product (FastAPI + Flutter Web)
+
+### Completed
+
+- Verified the repository: `main` at `9f5a65c`, clean, S7–S9.2 committed.
+  Baseline: 3546 passed.
+- Installed `fastapi` 0.168.3 and `uvicorn` 0.58.0 into `.venv` (free,
+  open-source; declared in `pyproject.toml`). `httpx` was already present and
+  is now declared as a dev dependency.
+- Backend `sentinelops.api`: settings, incident catalog, SQLite run
+  repository, investigation service, schemas, views, routes, error handlers
+  and the app factory with lifespan.
+- `scripts/export_incidents.py` and the committed catalog
+  `simulation/fixtures/incidents/` (one incident, `INC-AB4B24`).
+- Flutter Web dashboard in `frontend/`: dashboard, incident details and
+  launch, result and agent trace.
+- Tests: 111 new Python tests (3657 total) and 44 Flutter tests.
+- Live end to end: rules diagnosed `redis_outage` on `redis-cache`;
+  `graph-v2` with `qwen2.5:3b` abstained after 151 s. The release web build
+  loaded live data in headless Chrome from origin `localhost:8080`.
+
+### Pending
+
+- Review ADR-017 and the API contracts.
+- An interactive browser click-through was not automated. The launch flow is
+  covered by widget tests and live HTTP calls; the browser check covered the
+  dashboard only.
+- Nothing is staged or committed.

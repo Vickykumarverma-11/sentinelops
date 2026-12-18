@@ -25,6 +25,8 @@ Planned investigator: [`docs/architecture/AI_INVESTIGATOR.md`](../docs/architect
 | 013 | Metric contract reconciliation | D1–D9 **Accepted** (2026-12-04) · D10–D18 (Q-M2–Q-M6, Q-M8, issues A–D) **Accepted** (2026-12-04) · D19–D25 (Q-M1, rest of Q-M3, D15 correction, baseline v3, Q-M7 deferral, T2) **Accepted** (2026-12-05) · Q-M7 deferred · D26–D31 (M7 scope) **Accepted** (2026-12-05) · G1–G7 (M7 Stage 3) **Accepted** (2026-12-05) · M1–M6 implemented · M7 complete (2026-12-06; T7.3 deferred under D31) |
 | 014 | Redis outage log planning; observable/hidden run boundary (M8.2) | **Accepted** (2026-12-12) · implemented, not committed |
 | 015 | Health-check evidence for the redis outage; `service_id` clarification; partial outages deferred (M8.3) | **Accepted** (2026-12-12) · implemented, not committed |
+| 016 | Rules-guided AI investigation (S9.2) | Proposed · implemented and committed (`9f5a65c`) |
+| 017 | Local HTTP API, SQLite run store and Flutter Web dashboard (S10) | Proposed · implemented, not committed |
 
 ---
 
@@ -980,3 +982,87 @@ ScenarioRegistry provides register_many() to validate an entire batch, detect du
     - trace fields `candidate_analysis` and `reviews`, left out of the
       serialised trace when unused so that other investigators' records
       keep their bytes.
+
+---
+
+## ADR-017: Local HTTP API, SQLite run store and Flutter Web dashboard (S10)
+
+- **Status:** **Proposed** (2026-12-18). Implemented, not committed, pending
+  developer review.
+- **Context:**
+  - The investigators (`rules-v1`, `graph-v2`) ran only from tests and
+    scripts. S10 makes them a locally runnable product.
+  - T1 forbids `api` from importing `simulation.run`, `simulation.ground_truth`
+    and `simulation.labelling`. `simulate_cache_outage` lives in
+    `simulation.run`, so the API cannot run the simulator.
+  - Domain `investigation_id`s are deterministic per incident and
+    investigator (`rules-v1`: one ID per incident), so they cannot identify
+    repeated runs.
+- **Decision:**
+  1. **Incident catalog from exported sealed stores.**
+     `scripts/export_incidents.py` simulates the runnable scenarios and
+     writes, for each, exactly `SealedEvidenceStore.canonical_bytes()`, plus
+     the domain topology and a manifest of SHA-256 digests, to
+     `simulation/fixtures/incidents/`. The API loads them with the existing
+     strict `load_sealed_store` and checks each digest (server-side only,
+     never returned). `sentinelops.api` imports no `simulation` module at
+     all; a fresh-interpreter test checks `sys.modules`.
+  2. **Run IDs.** Every POST creates a run, `RUN-` + 16 hex digits. The
+     domain `investigation_id` is kept and shown alongside it.
+  3. **Synchronous execution.** `POST /api/v1/investigations` runs the
+     investigator in FastAPI's thread pool and returns the recorded run.
+     There is no job queue. One AI run at a time (local model; HTTP 409 for
+     a second). Rules runs take about 10 ms.
+  4. **Run outcomes.** `completed` = a domain record exists (diagnosed,
+     abstained or failed, including `failed / model_unavailable` mid-run).
+     `error` = no record (`model_unavailable` at start,
+     `configuration_error`, `investigation_error`, `interrupted`). A
+     `verdict` field (`diagnosed | abstained | failed | model_unavailable |
+     error | running`) gives the dashboard one value to display. The rules
+     investigator is never substituted for AI.
+  5. **Diagnosis safety.** `InvestigationView.diagnosis` comes only from
+     `InvestigationResult.root_cause`, which the domain allows only for a
+     validator-accepted proposal. Model hypotheses and review reasoning
+     appear only in the trace, labelled unvalidated. Raw model output
+     excerpts are not exposed.
+  6. **SQLite.** stdlib `sqlite3`, one `investigations` table, schema
+     version in `PRAGMA user_version` (0 → create, 1 → use, newer → refuse;
+     unknown tables → refuse). CHECK constraints tie status to its columns.
+     `result_json` and `trace_json` are rebuilt into an
+     `InvestigationRecord` on read, so a row that breaks any domain
+     invariant is reported as `record_corrupted` (HTTP 500), never served.
+     Runs left `running` are marked `interrupted` at startup.
+  7. **Trace view.** Events are rebuilt in execution order from recorded
+     links only. Unrequested tool steps run before the first model call;
+     a model-requested step follows its turn (`trace_step_index`). Then
+     candidate analysis, rule evaluations, claim construction, the proposal,
+     validation and the final decision. Each event is one recorded object.
+  8. **Errors.** One envelope, `{"error": {"code", "message", "fields"}}`.
+     Validation errors name the field and rule, never echo the input.
+     Unexpected exceptions become `internal_error`, with details only in the
+     server log.
+  9. **CORS and settings.** Settings come from `SENTINELOPS_*` variables
+     validated by Pydantic. CORS origins and the Ollama URL must be
+     `http://` loopback; `*` is refused. Methods GET/POST, header
+     `Content-Type`, no credentials.
+  10. **Dashboard.** Flutter Web in `frontend/`. Only `http` is added (no
+      state-management or routing package): `ChangeNotifier` loaders and
+      `Navigator` routes. The test fixtures are real API responses, and a
+      Python test validates them against the response schemas.
+- **Alternatives considered:**
+  - Simulating inside the API (violates T1; would put `SimulationOutput`
+    next to request handling).
+  - An evaluation endpoint (no API-safe evaluation contract exists; GroundTruth
+    stays out of the API).
+  - A background job queue (no demonstrated need for one local user).
+  - An ORM (one table).
+  - Riverpod or go_router (not needed for three screens).
+- **Consequences:**
+  - The API serves only what the export script wrote. A new runnable
+    scenario needs a re-export, and `--check` and a test catch stale
+    fixtures.
+  - A long AI run holds one HTTP request open (the client timeout is 20
+    minutes; the server wall-clock bound is 15).
+  - The incident `status` shown is the store's (`open`). The incident
+    lifecycle is not advanced by runs; the latest run's verdict is shown
+    beside it.

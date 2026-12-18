@@ -1,0 +1,26 @@
+{
+  "run_id": "RUN-055E2263881C18B1",
+  "incident_id": "INC-AB4B24",
+  "strategy": "ai",
+  "investigator": "graph-v2",
+  "investigation_id": null,
+  "status": "error",
+  "verdict": "model_unavailable",
+  "started_at": "2026-12-18T14:22:18.804411Z",
+  "completed_at": "2026-12-18T14:22:18.805125Z",
+  "duration_ms": 0.7,
+  "outcome": null,
+  "diagnosis": null,
+  "confidence": null,
+  "explanation": null,
+  "supporting_evidence_ids": [],
+  "contradicting_evidence_ids": [],
+  "abstention_reason": null,
+  "failure_reason": null,
+  "error": {
+    "code": "model_unavailable",
+    "message": "The local model 'qwen2.5:3b' is not available. Start Ollama (`ollama serve`) and make sure the model is installed, then try again."
+  },
+  "model": null,
+  "trace_available": false
+}

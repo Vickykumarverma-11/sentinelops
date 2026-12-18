@@ -1,0 +1,818 @@
+{
+  "run_id": "RUN-482F73ECF85BEA32",
+  "investigation_id": "INV-E5D8A790CCA6",
+  "incident_id": "INC-AB4B24",
+  "investigator": "graph-v2",
+  "final_outcome": "failed",
+  "ordering": "Execution order rebuilt from the recorded step and model-turn indexes: deterministic steps run before the first model call; each model-requested tool call follows the turn that requested it. Rule evaluations follow the tool calls they were computed from.",
+  "events": [
+    {
+      "sequence": 1,
+      "kind": "tool_call",
+      "actor": "deterministic",
+      "title": "Tool call: get_incident_details",
+      "summary": "incident details",
+      "status": "ok",
+      "evidence_ids": [],
+      "evidence_count": 0,
+      "details": [
+        {
+          "label": "Step",
+          "value": "0"
+        },
+        {
+          "label": "Input",
+          "value": "{\"incident_id\":\"INC-AB4B24\"}"
+        },
+        {
+          "label": "Duration (ms)",
+          "value": "0.036"
+        }
+      ]
+    },
+    {
+      "sequence": 2,
+      "kind": "tool_call",
+      "actor": "deterministic",
+      "title": "Tool call: get_service_health",
+      "summary": "rules analysis: ServiceHealthReport, 50 IDs",
+      "status": "ok",
+      "evidence_ids": [
+        "INC-AB4B24-HC-0016",
+        "INC-AB4B24-HC-0017",
+        "INC-AB4B24-HC-0033",
+        "INC-AB4B24-HC-0034",
+        "INC-AB4B24-HC-0050",
+        "INC-AB4B24-HC-0051",
+        "INC-AB4B24-HC-0067",
+        "INC-AB4B24-HC-0068",
+        "INC-AB4B24-HC-0084",
+        "INC-AB4B24-HC-0085",
+        "INC-AB4B24-HC-0101",
+        "INC-AB4B24-HC-0102",
+        "INC-AB4B24-HC-0118",
+        "INC-AB4B24-HC-0119",
+        "INC-AB4B24-HC-0135",
+        "INC-AB4B24-HC-0136",
+        "INC-AB4B24-HC-0152",
+        "INC-AB4B24-HC-0153",
+        "INC-AB4B24-HC-0169",
+        "INC-AB4B24-HC-0170",
+        "INC-AB4B24-HC-0186",
+        "INC-AB4B24-HC-0187",
+        "INC-AB4B24-HC-0203",
+        "INC-AB4B24-HC-0204",
+        "INC-AB4B24-HC-0220",
+        "INC-AB4B24-HC-0221",
+        "INC-AB4B24-HC-0237",
+        "INC-AB4B24-HC-0238",
+        "INC-AB4B24-HC-0254",
+        "INC-AB4B24-HC-0255",
+        "INC-AB4B24-HC-0271",
+        "INC-AB4B24-HC-0272",
+        "INC-AB4B24-HC-0288",
+        "INC-AB4B24-HC-0289",
+        "INC-AB4B24-HC-0305",
+        "INC-AB4B24-HC-0306",
+        "INC-AB4B24-HC-0322",
+        "INC-AB4B24-HC-0323",
+        "INC-AB4B24-HC-0339",
+        "INC-AB4B24-HC-0340",
+        "INC-AB4B24-HC-0356",
+        "INC-AB4B24-HC-0357",
+        "INC-AB4B24-HC-0373",
+        "INC-AB4B24-HC-0374",
+        "INC-AB4B24-HC-0390",
+        "INC-AB4B24-HC-0391",
+        "INC-AB4B24-HC-0407",
+        "INC-AB4B24-HC-0408",
+        "INC-AB4B24-HC-0424",
+        "INC-AB4B24-HC-0425"
+      ],
+      "evidence_count": 50,
+      "details": [
+        {
+          "label": "Step",
+          "value": "1"
+        },
+        {
+          "label": "Input",
+          "value": "{\"incident_id\":\"INC-AB4B24\",\"service_id\":\"redis-cache\",\"time_range\":null,\"max_observations\":200}"
+        },
+        {
+          "label": "Duration (ms)",
+          "value": "0.364"
+        }
+      ]
+    },
+    {
+      "sequence": 3,
+      "kind": "tool_call",
+      "actor": "deterministic",
+      "title": "Tool call: inspect_dependencies",
+      "summary": "rules analysis: DependencyInspection, 0 IDs",
+      "status": "ok",
+      "evidence_ids": [],
+      "evidence_count": 0,
+      "details": [
+        {
+          "label": "Step",
+          "value": "2"
+        },
+        {
+          "label": "Input",
+          "value": "{\"incident_id\":\"INC-AB4B24\",\"service_id\":\"redis-cache\",\"time_range\":null}"
+        },
+        {
+          "label": "Duration (ms)",
+          "value": "0.087"
+        }
+      ]
+    },
+    {
+      "sequence": 4,
+      "kind": "tool_call",
+      "actor": "deterministic",
+      "title": "Tool call: get_service_health",
+      "summary": "rules analysis: ServiceHealthReport, 100 IDs",
+      "status": "ok",
+      "evidence_ids": [
+        "INC-AB4B24-HC-0003",
+        "INC-AB4B24-HC-0004",
+        "INC-AB4B24-HC-0005",
+        "INC-AB4B24-HC-0006",
+        "INC-AB4B24-HC-0020",
+        "INC-AB4B24-HC-0021",
+        "INC-AB4B24-HC-0022",
+        "INC-AB4B24-HC-0023",
+        "INC-AB4B24-HC-0037",
+        "INC-AB4B24-HC-0038",
+        "INC-AB4B24-HC-0039",
+        "INC-AB4B24-HC-0040",
+        "INC-AB4B24-HC-0054",
+        "INC-AB4B24-HC-0055",
+        "INC-AB4B24-HC-0056",
+        "INC-AB4B24-HC-0057",
+        "INC-AB4B24-HC-0071",
+        "INC-AB4B24-HC-0072",
+        "INC-AB4B24-HC-0073",
+        "INC-AB4B24-HC-0074",
+        "INC-AB4B24-HC-0088",
+        "INC-AB4B24-HC-0089",
+        "INC-AB4B24-HC-0090",
+        "INC-AB4B24-HC-0091",
+        "INC-AB4B24-HC-0105",
+        "INC-AB4B24-HC-0106",
+        "INC-AB4B24-HC-0107",
+        "INC-AB4B24-HC-0108",
+        "INC-AB4B24-HC-0122",
+        "INC-AB4B24-HC-0123",
+        "INC-AB4B24-HC-0124",
+        "INC-AB4B24-HC-0125",
+        "INC-AB4B24-HC-0139",
+        "INC-AB4B24-HC-0140",
+        "INC-AB4B24-HC-0141",
+        "INC-AB4B24-HC-0142",
+        "INC-AB4B24-HC-0156",
+        "INC-AB4B24-HC-0157",
+        "INC-AB4B24-HC-0158",
+        "INC-AB4B24-HC-0159",
+        "INC-AB4B24-HC-0173",
+        "INC-AB4B24-HC-0174",
+        "INC-AB4B24-HC-0175",
+        "INC-AB4B24-HC-0176",
+        "INC-AB4B24-HC-0190",
+        "INC-AB4B24-HC-0191",
+        "INC-AB4B24-HC-0192",
+        "INC-AB4B24-HC-0193",
+        "INC-AB4B24-HC-0207",
+        "INC-AB4B24-HC-0208",
+        "INC-AB4B24-HC-0209",
+        "INC-AB4B24-HC-0210",
+        "INC-AB4B24-HC-0224",
+        "INC-AB4B24-HC-0225",
+        "INC-AB4B24-HC-0226",
+        "INC-AB4B24-HC-0227",
+        "INC-AB4B24-HC-0241",
+        "INC-AB4B24-HC-0242",
+        "INC-AB4B24-HC-0243",
+        "INC-AB4B24-HC-0244"
+      ],
+      "evidence_count": 100,
+      "details": [
+        {
+          "label": "Step",
+          "value": "3"
+        },
+        {
+          "label": "Input",
+          "value": "{\"incident_id\":\"INC-AB4B24\",\"service_id\":\"inventory-service\",\"time_range\":null,\"max_observations\":200}"
+        },
+        {
+          "label": "Duration (ms)",
+          "value": "0.684"
+        }
+      ]
+    },
+    {
+      "sequence": 5,
+      "kind": "tool_call",
+      "actor": "deterministic",
+      "title": "Tool call: analyse_error_patterns",
+      "summary": "rules analysis: ErrorPatternReport, 12 IDs",
+      "status": "ok",
+      "evidence_ids": [
+        "INC-AB4B24-LOG-0017",
+        "INC-AB4B24-LOG-0021",
+        "INC-AB4B24-LOG-0023",
+        "INC-AB4B24-LOG-0025",
+        "INC-AB4B24-LOG-0026",
+        "INC-AB4B24-LOG-0035",
+        "INC-AB4B24-LOG-0040",
+        "INC-AB4B24-LOG-0045",
+        "INC-AB4B24-LOG-0050",
+        "INC-AB4B24-LOG-0055",
+        "INC-AB4B24-LOG-0060",
+        "INC-AB4B24-LOG-0125"
+      ],
+      "evidence_count": 12,
+      "details": [
+        {
+          "label": "Step",
+          "value": "4"
+        },
+        {
+          "label": "Input",
+          "value": "{\"incident_id\":\"INC-AB4B24\",\"service_id\":\"inventory-service\",\"time_range\":null,\"bucket_minutes\":5}"
+        },
+        {
+          "label": "Duration (ms)",
+          "value": "0.366"
+        }
+      ]
+    },
+    {
+      "sequence": 6,
+      "kind": "tool_call",
+      "actor": "deterministic",
+      "title": "Tool call: query_service_logs",
+      "summary": "rules analysis: LogQueryResult, 28 IDs",
+      "status": "ok",
+      "evidence_ids": [
+        "INC-AB4B24-LOG-0017",
+        "INC-AB4B24-LOG-0021",
+        "INC-AB4B24-LOG-0023",
+        "INC-AB4B24-LOG-0025",
+        "INC-AB4B24-LOG-0026",
+        "INC-AB4B24-LOG-0028",
+        "INC-AB4B24-LOG-0030",
+        "INC-AB4B24-LOG-0032",
+        "INC-AB4B24-LOG-0033",
+        "INC-AB4B24-LOG-0035",
+        "INC-AB4B24-LOG-0040",
+        "INC-AB4B24-LOG-0045",
+        "INC-AB4B24-LOG-0050",
+        "INC-AB4B24-LOG-0055",
+        "INC-AB4B24-LOG-0060",
+        "INC-AB4B24-LOG-0065",
+        "INC-AB4B24-LOG-0070",
+        "INC-AB4B24-LOG-0075",
+        "INC-AB4B24-LOG-0080",
+        "INC-AB4B24-LOG-0085",
+        "INC-AB4B24-LOG-0090",
+        "INC-AB4B24-LOG-0095",
+        "INC-AB4B24-LOG-0100",
+        "INC-AB4B24-LOG-0105",
+        "INC-AB4B24-LOG-0110",
+        "INC-AB4B24-LOG-0115",
+        "INC-AB4B24-LOG-0120",
+        "INC-AB4B24-LOG-0125"
+      ],
+      "evidence_count": 28,
+      "details": [
+        {
+          "label": "Step",
+          "value": "5"
+        },
+        {
+          "label": "Input",
+          "value": "{\"incident_id\":\"INC-AB4B24\",\"service_id\":\"inventory-service\",\"time_range\":null,\"levels\":[\"warning\",\"error\",\"critical\"],\"search_text\":\"CacheUnavailableError\",\"offset\":0,\"limit\":100}"
+        },
+        {
+          "label": "Duration (ms)",
+          "value": "0.325"
+        }
+      ]
+    },
+    {
+      "sequence": 7,
+      "kind": "tool_call",
+      "actor": "deterministic",
+      "title": "Tool call: get_service_metrics",
+      "summary": "rules analysis: ServiceMetricsReport, 25 IDs",
+      "status": "ok",
+      "evidence_ids": [
+        "INC-AB4B24-MET-0002",
+        "INC-AB4B24-MET-0006",
+        "INC-AB4B24-MET-0010",
+        "INC-AB4B24-MET-0014",
+        "INC-AB4B24-MET-0018",
+        "INC-AB4B24-MET-0022",
+        "INC-AB4B24-MET-0026",
+        "INC-AB4B24-MET-0030",
+        "INC-AB4B24-MET-0034",
+        "INC-AB4B24-MET-0038",
+        "INC-AB4B24-MET-0042",
+        "INC-AB4B24-MET-0046",
+        "INC-AB4B24-MET-0050",
+        "INC-AB4B24-MET-0054",
+        "INC-AB4B24-MET-0058",
+        "INC-AB4B24-MET-0062",
+        "INC-AB4B24-MET-0066",
+        "INC-AB4B24-MET-0070",
+        "INC-AB4B24-MET-0074",
+        "INC-AB4B24-MET-0078",
+        "INC-AB4B24-MET-0082",
+        "INC-AB4B24-MET-0086",
+        "INC-AB4B24-MET-0090",
+        "INC-AB4B24-MET-0094",
+        "INC-AB4B24-MET-0098"
+      ],
+      "evidence_count": 25,
+      "details": [
+        {
+          "label": "Step",
+          "value": "6"
+        },
+        {
+          "label": "Input",
+          "value": "{\"incident_id\":\"INC-AB4B24\",\"service_id\":\"inventory-service\",\"metric_names\":[\"cache_hit_ratio\",\"cache_fallback_requests_per_s\"],\"time_range\":null,\"max_points\":500}"
+        },
+        {
+          "label": "Duration (ms)",
+          "value": "0.249"
+        }
+      ]
+    },
+    {
+      "sequence": 8,
+      "kind": "tool_call",
+      "actor": "deterministic",
+      "title": "Tool call: get_service_health",
+      "summary": "rules analysis: ServiceHealthReport, 150 IDs",
+      "status": "ok",
+      "evidence_ids": [
+        "INC-AB4B24-HC-0007",
+        "INC-AB4B24-HC-0008",
+        "INC-AB4B24-HC-0009",
+        "INC-AB4B24-HC-0010",
+        "INC-AB4B24-HC-0011",
+        "INC-AB4B24-HC-0012",
+        "INC-AB4B24-HC-0024",
+        "INC-AB4B24-HC-0025",
+        "INC-AB4B24-HC-0026",
+        "INC-AB4B24-HC-0027",
+        "INC-AB4B24-HC-0028",
+        "INC-AB4B24-HC-0029",
+        "INC-AB4B24-HC-0041",
+        "INC-AB4B24-HC-0042",
+        "INC-AB4B24-HC-0043",
+        "INC-AB4B24-HC-0044",
+        "INC-AB4B24-HC-0045",
+        "INC-AB4B24-HC-0046",
+        "INC-AB4B24-HC-0058",
+        "INC-AB4B24-HC-0059",
+        "INC-AB4B24-HC-0060",
+        "INC-AB4B24-HC-0061",
+        "INC-AB4B24-HC-0062",
+        "INC-AB4B24-HC-0063",
+        "INC-AB4B24-HC-0075",
+        "INC-AB4B24-HC-0076",
+        "INC-AB4B24-HC-0077",
+        "INC-AB4B24-HC-0078",
+        "INC-AB4B24-HC-0079",
+        "INC-AB4B24-HC-0080",
+        "INC-AB4B24-HC-0092",
+        "INC-AB4B24-HC-0093",
+        "INC-AB4B24-HC-0094",
+        "INC-AB4B24-HC-0095",
+        "INC-AB4B24-HC-0096",
+        "INC-AB4B24-HC-0097",
+        "INC-AB4B24-HC-0109",
+        "INC-AB4B24-HC-0110",
+        "INC-AB4B24-HC-0111",
+        "INC-AB4B24-HC-0112",
+        "INC-AB4B24-HC-0113",
+        "INC-AB4B24-HC-0114",
+        "INC-AB4B24-HC-0126",
+        "INC-AB4B24-HC-0127",
+        "INC-AB4B24-HC-0128",
+        "INC-AB4B24-HC-0129",
+        "INC-AB4B24-HC-0130",
+        "INC-AB4B24-HC-0131",
+        "INC-AB4B24-HC-0143",
+        "INC-AB4B24-HC-0144",
+        "INC-AB4B24-HC-0145",
+        "INC-AB4B24-HC-0146",
+        "INC-AB4B24-HC-0147",
+        "INC-AB4B24-HC-0148",
+        "INC-AB4B24-HC-0160",
+        "INC-AB4B24-HC-0161",
+        "INC-AB4B24-HC-0162",
+        "INC-AB4B24-HC-0163",
+        "INC-AB4B24-HC-0164",
+        "INC-AB4B24-HC-0165"
+      ],
+      "evidence_count": 150,
+      "details": [
+        {
+          "label": "Step",
+          "value": "7"
+        },
+        {
+          "label": "Input",
+          "value": "{\"incident_id\":\"INC-AB4B24\",\"service_id\":\"order-service\",\"time_range\":null,\"max_observations\":200}"
+        },
+        {
+          "label": "Duration (ms)",
+          "value": "0.961"
+        }
+      ]
+    },
+    {
+      "sequence": 9,
+      "kind": "tool_call",
+      "actor": "deterministic",
+      "title": "Tool call: analyse_error_patterns",
+      "summary": "rules analysis: ErrorPatternReport, 12 IDs",
+      "status": "ok",
+      "evidence_ids": [
+        "INC-AB4B24-LOG-0019",
+        "INC-AB4B24-LOG-0022",
+        "INC-AB4B24-LOG-0024",
+        "INC-AB4B24-LOG-0027",
+        "INC-AB4B24-LOG-0029",
+        "INC-AB4B24-LOG-0038",
+        "INC-AB4B24-LOG-0042",
+        "INC-AB4B24-LOG-0047",
+        "INC-AB4B24-LOG-0052",
+        "INC-AB4B24-LOG-0057",
+        "INC-AB4B24-LOG-0062",
+        "INC-AB4B24-LOG-0127"
+      ],
+      "evidence_count": 12,
+      "details": [
+        {
+          "label": "Step",
+          "value": "8"
+        },
+        {
+          "label": "Input",
+          "value": "{\"incident_id\":\"INC-AB4B24\",\"service_id\":\"order-service\",\"time_range\":null,\"bucket_minutes\":5}"
+        },
+        {
+          "label": "Duration (ms)",
+          "value": "0.311"
+        }
+      ]
+    },
+    {
+      "sequence": 10,
+      "kind": "tool_call",
+      "actor": "deterministic",
+      "title": "Tool call: query_service_logs",
+      "summary": "rules analysis: LogQueryResult, 28 IDs",
+      "status": "ok",
+      "evidence_ids": [
+        "INC-AB4B24-LOG-0019",
+        "INC-AB4B24-LOG-0022",
+        "INC-AB4B24-LOG-0024",
+        "INC-AB4B24-LOG-0027",
+        "INC-AB4B24-LOG-0029",
+        "INC-AB4B24-LOG-0031",
+        "INC-AB4B24-LOG-0034",
+        "INC-AB4B24-LOG-0036",
+        "INC-AB4B24-LOG-0037",
+        "INC-AB4B24-LOG-0038",
+        "INC-AB4B24-LOG-0042",
+        "INC-AB4B24-LOG-0047",
+        "INC-AB4B24-LOG-0052",
+        "INC-AB4B24-LOG-0057",
+        "INC-AB4B24-LOG-0062",
+        "INC-AB4B24-LOG-0067",
+        "INC-AB4B24-LOG-0072",
+        "INC-AB4B24-LOG-0077",
+        "INC-AB4B24-LOG-0082",
+        "INC-AB4B24-LOG-0087",
+        "INC-AB4B24-LOG-0092",
+        "INC-AB4B24-LOG-0097",
+        "INC-AB4B24-LOG-0102",
+        "INC-AB4B24-LOG-0107",
+        "INC-AB4B24-LOG-0112",
+        "INC-AB4B24-LOG-0117",
+        "INC-AB4B24-LOG-0122",
+        "INC-AB4B24-LOG-0127"
+      ],
+      "evidence_count": 28,
+      "details": [
+        {
+          "label": "Step",
+          "value": "9"
+        },
+        {
+          "label": "Input",
+          "value": "{\"incident_id\":\"INC-AB4B24\",\"service_id\":\"order-service\",\"time_range\":null,\"levels\":[\"warning\",\"error\",\"critical\"],\"search_text\":\"CacheUnavailableError\",\"offset\":0,\"limit\":100}"
+        },
+        {
+          "label": "Duration (ms)",
+          "value": "0.343"
+        }
+      ]
+    },
+    {
+      "sequence": 11,
+      "kind": "tool_call",
+      "actor": "deterministic",
+      "title": "Tool call: get_service_metrics",
+      "summary": "rules analysis: ServiceMetricsReport, 25 IDs",
+      "status": "ok",
+      "evidence_ids": [
+        "INC-AB4B24-MET-0003",
+        "INC-AB4B24-MET-0007",
+        "INC-AB4B24-MET-0011",
+        "INC-AB4B24-MET-0015",
+        "INC-AB4B24-MET-0019",
+        "INC-AB4B24-MET-0023",
+        "INC-AB4B24-MET-0027",
+        "INC-AB4B24-MET-0031",
+        "INC-AB4B24-MET-0035",
+        "INC-AB4B24-MET-0039",
+        "INC-AB4B24-MET-0043",
+        "INC-AB4B24-MET-0047",
+        "INC-AB4B24-MET-0051",
+        "INC-AB4B24-MET-0055",
+        "INC-AB4B24-MET-0059",
+        "INC-AB4B24-MET-0063",
+        "INC-AB4B24-MET-0067",
+        "INC-AB4B24-MET-0071",
+        "INC-AB4B24-MET-0075",
+        "INC-AB4B24-MET-0079",
+        "INC-AB4B24-MET-0083",
+        "INC-AB4B24-MET-0087",
+        "INC-AB4B24-MET-0091",
+        "INC-AB4B24-MET-0095",
+        "INC-AB4B24-MET-0099"
+      ],
+      "evidence_count": 25,
+      "details": [
+        {
+          "label": "Step",
+          "value": "10"
+        },
+        {
+          "label": "Input",
+          "value": "{\"incident_id\":\"INC-AB4B24\",\"service_id\":\"order-service\",\"metric_names\":[\"cache_hit_ratio\",\"cache_fallback_requests_per_s\"],\"time_range\":null,\"max_points\":500}"
+        },
+        {
+          "label": "Duration (ms)",
+          "value": "0.23"
+        }
+      ]
+    },
+    {
+      "sequence": 12,
+      "kind": "tool_call",
+      "actor": "deterministic",
+      "title": "Tool call: get_service_metrics",
+      "summary": "rules analysis: ServiceMetricsReport, 25 IDs",
+      "status": "ok",
+      "evidence_ids": [
+        "INC-AB4B24-MET-0001",
+        "INC-AB4B24-MET-0005",
+        "INC-AB4B24-MET-0009",
+        "INC-AB4B24-MET-0013",
+        "INC-AB4B24-MET-0017",
+        "INC-AB4B24-MET-0021",
+        "INC-AB4B24-MET-0025",
+        "INC-AB4B24-MET-0029",
+        "INC-AB4B24-MET-0033",
+        "INC-AB4B24-MET-0037",
+        "INC-AB4B24-MET-0041",
+        "INC-AB4B24-MET-0045",
+        "INC-AB4B24-MET-0049",
+        "INC-AB4B24-MET-0053",
+        "INC-AB4B24-MET-0057",
+        "INC-AB4B24-MET-0061",
+        "INC-AB4B24-MET-0065",
+        "INC-AB4B24-MET-0069",
+        "INC-AB4B24-MET-0073",
+        "INC-AB4B24-MET-0077",
+        "INC-AB4B24-MET-0081",
+        "INC-AB4B24-MET-0085",
+        "INC-AB4B24-MET-0089",
+        "INC-AB4B24-MET-0093",
+        "INC-AB4B24-MET-0097"
+      ],
+      "evidence_count": 25,
+      "details": [
+        {
+          "label": "Step",
+          "value": "11"
+        },
+        {
+          "label": "Input",
+          "value": "{\"incident_id\":\"INC-AB4B24\",\"service_id\":\"database\",\"metric_names\":[\"db_queries_per_s\"],\"time_range\":null,\"max_points\":500}"
+        },
+        {
+          "label": "Duration (ms)",
+          "value": "0.25"
+        }
+      ]
+    },
+    {
+      "sequence": 13,
+      "kind": "candidate_analysis",
+      "actor": "deterministic",
+      "title": "Rules analysis: 1 candidate(s)",
+      "summary": "431 records examined, 24 presented to the model as record-derived facts",
+      "status": "info",
+      "evidence_ids": [
+        "INC-AB4B24-HC-0108",
+        "INC-AB4B24-HC-0114",
+        "INC-AB4B24-HC-0118",
+        "INC-AB4B24-HC-0119",
+        "INC-AB4B24-HC-0125",
+        "INC-AB4B24-HC-0131",
+        "INC-AB4B24-HC-0135",
+        "INC-AB4B24-HC-0136",
+        "INC-AB4B24-HC-0142",
+        "INC-AB4B24-HC-0148",
+        "INC-AB4B24-HC-0152",
+        "INC-AB4B24-HC-0153",
+        "INC-AB4B24-LOG-0017",
+        "INC-AB4B24-LOG-0019",
+        "INC-AB4B24-LOG-0021",
+        "INC-AB4B24-LOG-0022",
+        "INC-AB4B24-LOG-0023",
+        "INC-AB4B24-LOG-0024",
+        "INC-AB4B24-MET-0021",
+        "INC-AB4B24-MET-0022",
+        "INC-AB4B24-MET-0023",
+        "INC-AB4B24-MET-0025",
+        "INC-AB4B24-MET-0026",
+        "INC-AB4B24-MET-0027"
+      ],
+      "evidence_count": 24,
+      "details": [
+        {
+          "label": "C1",
+          "value": "redis_outage on redis-cache; rules decision: diagnosis"
+        },
+        {
+          "label": "Competing anchored candidates",
+          "value": "no"
+        }
+      ]
+    },
+    {
+      "sequence": 14,
+      "kind": "model_turn",
+      "actor": "model",
+      "title": "Model review",
+      "summary": "review C1 agree: diagnosis",
+      "status": "ok",
+      "evidence_ids": [],
+      "evidence_count": 0,
+      "details": [
+        {
+          "label": "Turn",
+          "value": "0"
+        },
+        {
+          "label": "Parsed by harness",
+          "value": "yes"
+        },
+        {
+          "label": "Model hypothesis (unvalidated)",
+          "value": "redis_outage on redis-cache: agree"
+        },
+        {
+          "label": "Duration (ms)",
+          "value": "0.096"
+        }
+      ]
+    },
+    {
+      "sequence": 15,
+      "kind": "claim_construction",
+      "actor": "deterministic",
+      "title": "Claim construction from stored records",
+      "summary": "9 claim proposal(s) for redis_outage on redis-cache: refused",
+      "status": "rejected",
+      "evidence_ids": [
+        "INC-AB4B24-HC-0108",
+        "INC-AB4B24-HC-0118",
+        "INC-AB4B24-HC-0125",
+        "INC-AB4B24-HC-0135",
+        "INC-AB4B24-LOG-0017",
+        "INC-AB4B24-LOG-0021",
+        "INC-AB4B24-MET-0021",
+        "INC-AB4B24-MET-0022",
+        "INC-AB4B24-MET-0023",
+        "INC-AB4B24-MET-0025",
+        "INC-AB4B24-MET-0026",
+        "INC-AB4B24-MET-0027"
+      ],
+      "evidence_count": 12,
+      "details": [
+        {
+          "label": "Refused #0 (interpretation_not_supported)",
+          "value": "INC-AB4B24-HC-0118 reads unhealthy, not healthy"
+        }
+      ]
+    },
+    {
+      "sequence": 16,
+      "kind": "final_decision",
+      "actor": "deterministic",
+      "title": "Final outcome: failed",
+      "summary": "graph-v2 (model scripted-double via test_double) failed (validation_rejected): the claim constructor refused 1 of 9 proposals (['interpretation_not_supported']); no claim was built or validated. No root cause is asserted; the rejected model proposal is kept in the trace. Model explanation (model-generated, not verified): the cache failed",
+      "status": "error",
+      "evidence_ids": [],
+      "evidence_count": 0,
+      "details": [
+        {
+          "label": "Reason",
+          "value": "validation_rejected"
+        }
+      ]
+    }
+  ],
+  "candidates": [
+    {
+      "candidate_id": "C1",
+      "category": "redis_outage",
+      "component_id": "redis-cache",
+      "anchored": true,
+      "rules_decision": "diagnosis",
+      "rules_abstention_reason": null,
+      "rules_detail": "5 of 5 signal groups support, 0 contradict",
+      "group_assessments": [
+        {
+          "signal_group": "component_health",
+          "assessment": "supports"
+        },
+        {
+          "signal_group": "caller_dependency_checks",
+          "assessment": "supports"
+        },
+        {
+          "signal_group": "caller_error_logs",
+          "assessment": "supports"
+        },
+        {
+          "signal_group": "caller_cache_metrics",
+          "assessment": "supports"
+        },
+        {
+          "signal_group": "downstream_load",
+          "assessment": "supports"
+        }
+      ],
+      "supporting_facts": 23,
+      "contradicting_facts": 0
+    }
+  ],
+  "reviews": [
+    {
+      "candidate_id": "C1",
+      "verdict": "agree",
+      "next_step": "conclude",
+      "recommendation": "diagnosis",
+      "requested_tool": null,
+      "relevant_evidence_count": 0,
+      "contradicting_evidence_ids": [],
+      "missing_signal_groups": [],
+      "claim_count": 9,
+      "reasoning": "the cache failed",
+      "accepted_by_harness": true,
+      "problems": []
+    }
+  ],
+  "model_settings": {
+    "runtime": "test_double",
+    "name": "scripted-double",
+    "temperature": 0.0,
+    "max_iterations": 12,
+    "max_tool_calls": 10,
+    "max_evidence_requests": 3,
+    "max_wall_clock_s": 900.0
+  },
+  "counts": {
+    "tool_calls": 12,
+    "tool_errors": 0,
+    "model_turns": 1,
+    "rule_evaluations": 0,
+    "reviews": 1
+  }
+}

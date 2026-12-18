@@ -118,3 +118,39 @@ model.
 - **Enforce limits in the decoder, not the prompt.**
 - **Redundant decision fields invite contradictions.** Ask for a decision
   once.
+
+---
+
+## 2026-12-18 — S10: putting an API in front of a sealed investigation engine
+
+### Challenge
+
+- **No simulator in the API.** The API needed incidents, but T1 forbids it
+  from importing the module that runs the simulator, because that module
+  also holds the hidden ground truth.
+- **Repeated runs.** Domain investigation IDs are deterministic, so two runs
+  of the same incident would collide.
+- **The model's opinions.** The dashboard must show what the model said
+  without ever looking like a diagnosis.
+
+### Solution
+
+- **Export, then load strictly.** A script outside the package writes only
+  the sealed stores' canonical bytes. The API reads them with the existing
+  strict loader, plus a digest check. A fresh-interpreter test proves no
+  `sentinelops.simulation` module is loaded.
+- **Separate run IDs.** Each request gets its own `RUN-…` ID; the domain ID
+  is kept for reference.
+- **Diagnosis only from accepted results.** The API's `diagnosis` field is
+  filled only from a diagnosed `InvestigationResult`. Flutter refuses to
+  parse a diagnosis on any other outcome. Model text appears only in the
+  trace, labelled unvalidated.
+- **Re-validate on read.** Stored records are rebuilt into
+  `InvestigationRecord`, so a tampered row cannot bypass R2.
+
+### Lessons
+
+- An import rule is a design input: the API got a cleaner data path by
+  obeying it, instead of exempting itself.
+- Capturing UI fixtures from the real API, and validating them in the
+  backend suite, gives contract tests in both directions at almost no cost.

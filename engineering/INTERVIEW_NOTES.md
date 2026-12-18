@@ -364,3 +364,24 @@
   - The real-model injection runs never actually showed graph-v2 the
     injected text, so I don't count them as evidence.
   - The scripted worst-case tests are the evidence.
+
+## S10 — From research engine to working product (2026-12-18)
+
+- **Vertical slice first.** The rules investigator worked end to end
+  (API → SQLite → dashboard) before AI. AI failure modes (model down at
+  start, lost mid-run, busy) are explicit states, never a silent fallback to
+  rules.
+- **Isolation survived the API.** The API cannot run the simulator (import
+  rule T1). It serves exported, canonical, digest-checked sealed stores. A
+  canary scenario ID was run through every endpoint and the SQLite file, and
+  no hidden value appeared.
+- **"Diagnosed" means validated.** A diagnosis exists only on a
+  validator-accepted result. The live AI run said `redis_outage` in its
+  own words, but the result is honestly `abstained`.
+- **Persisted records are untrusted on read.** Every read rebuilds the
+  domain record, so a corrupted or tampered row is reported, not displayed.
+- **Honest traces.** Event order is rebuilt only from recorded links
+  (`trace_step_index`). Nothing is inferred, and raw model output is not
+  shown as reasoning.
+- **Boring tech where it fits.** stdlib `sqlite3`, one table, synchronous
+  requests, `ChangeNotifier` in Flutter, and a single added package (`http`).

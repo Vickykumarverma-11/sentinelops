@@ -1,0 +1,12 @@
+{
+  "status": "ok",
+  "version": "0.1.0",
+  "incidents_loaded": 1,
+  "database": "ok",
+  "model": {
+    "runtime": "test_double",
+    "name": "scripted-double",
+    "available": false,
+    "detail": "Ollama is not running or the model is not installed"
+  }
+}

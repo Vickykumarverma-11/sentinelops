@@ -1,0 +1,35 @@
+{
+  "incidents": [
+    {
+      "incident_id": "INC-AB4B24",
+      "title": "Elevated response times on order-service",
+      "severity": "sev3",
+      "status": "open",
+      "reported_service_id": "order-service",
+      "detected_at": "2026-12-03T10:35:00Z",
+      "window_start": "2026-12-03T10:00:00Z",
+      "window_end": "2026-12-03T12:00:00Z",
+      "available_strategies": [
+        "rules",
+        "ai"
+      ],
+      "latest_run": null
+    }
+  ],
+  "strategies": [
+    {
+      "id": "rules",
+      "investigator": "rules-v1",
+      "label": "Rules investigator",
+      "description": "Deterministic rules over the six diagnostic tools, checked by the evidence validator. Assesses the redis_outage category only.",
+      "requires_model": false
+    },
+    {
+      "id": "ai",
+      "investigator": "graph-v2",
+      "label": "AI investigator",
+      "description": "Local model (qwen2.5:3b) reviews rules-derived candidates; its claims are built from stored records and checked by the same validator.",
+      "requires_model": true
+    }
+  ]
+}

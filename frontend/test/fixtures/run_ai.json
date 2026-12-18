@@ -1,0 +1,52 @@
+{
+  "run_id": "RUN-6B868FDE96D6A0A0",
+  "incident_id": "INC-AB4B24",
+  "strategy": "ai",
+  "investigator": "graph-v2",
+  "investigation_id": "INV-E5D8A790CCA6",
+  "status": "completed",
+  "verdict": "diagnosed",
+  "started_at": "2026-12-18T14:22:18.717623Z",
+  "completed_at": "2026-12-18T14:22:18.743083Z",
+  "duration_ms": 25.5,
+  "outcome": "diagnosed",
+  "diagnosis": {
+    "category": "redis_outage",
+    "component_id": "redis-cache"
+  },
+  "confidence": {
+    "score": 0.8333,
+    "interpretation": "Evidence-coverage score from the validated claims: the share of independent signal groups that support the diagnosis, discounted for invalid claims and contradicting groups. It is not a calibrated probability that the diagnosis is correct.",
+    "basis": {
+      "signal_groups_total": 5,
+      "supported_groups": 5,
+      "contradicting_groups": 0,
+      "unique_claims": 9,
+      "valid_claims": 9
+    }
+  },
+  "explanation": "graph-v2 (model scripted-double via test_double): validated diagnosis redis_outage on redis-cache. The model proposed it; the deterministic validator accepted 9 of 9 claims over 12 evidence items. Confidence 0.8333 (heuristic, not calibrated): 5 of 5 signal groups supported, 0 contradicting. Model explanation (model-generated, not verified): the cache's own checks failed and independent caller signals agree",
+  "supporting_evidence_ids": [
+    "INC-AB4B24-HC-0108",
+    "INC-AB4B24-HC-0118",
+    "INC-AB4B24-HC-0125",
+    "INC-AB4B24-HC-0135",
+    "INC-AB4B24-LOG-0017",
+    "INC-AB4B24-LOG-0021",
+    "INC-AB4B24-MET-0021",
+    "INC-AB4B24-MET-0022",
+    "INC-AB4B24-MET-0023",
+    "INC-AB4B24-MET-0025",
+    "INC-AB4B24-MET-0026",
+    "INC-AB4B24-MET-0027"
+  ],
+  "contradicting_evidence_ids": [],
+  "abstention_reason": null,
+  "failure_reason": null,
+  "error": null,
+  "model": {
+    "runtime": "test_double",
+    "name": "scripted-double"
+  },
+  "trace_available": true
+}

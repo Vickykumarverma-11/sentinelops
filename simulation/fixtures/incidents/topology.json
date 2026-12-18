@@ -1,0 +1,73 @@
+{
+  "services": [
+    {
+      "id": "order-service",
+      "display_name": "Order Service",
+      "kind": "application"
+    },
+    {
+      "id": "payment-service",
+      "display_name": "Payment Service",
+      "kind": "application"
+    },
+    {
+      "id": "inventory-service",
+      "display_name": "Inventory Service",
+      "kind": "application"
+    },
+    {
+      "id": "database",
+      "display_name": "Database",
+      "kind": "database"
+    },
+    {
+      "id": "redis-cache",
+      "display_name": "Redis",
+      "kind": "cache"
+    }
+  ],
+  "dependencies": [
+    {
+      "source_id": "order-service",
+      "target_id": "payment-service",
+      "kind": "sync_rpc",
+      "criticality": "hard"
+    },
+    {
+      "source_id": "order-service",
+      "target_id": "inventory-service",
+      "kind": "sync_rpc",
+      "criticality": "hard"
+    },
+    {
+      "source_id": "order-service",
+      "target_id": "database",
+      "kind": "database",
+      "criticality": "hard"
+    },
+    {
+      "source_id": "payment-service",
+      "target_id": "database",
+      "kind": "database",
+      "criticality": "hard"
+    },
+    {
+      "source_id": "inventory-service",
+      "target_id": "database",
+      "kind": "database",
+      "criticality": "hard"
+    },
+    {
+      "source_id": "inventory-service",
+      "target_id": "redis-cache",
+      "kind": "cache",
+      "criticality": "soft"
+    },
+    {
+      "source_id": "order-service",
+      "target_id": "redis-cache",
+      "kind": "cache",
+      "criticality": "soft"
+    }
+  ]
+}

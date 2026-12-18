@@ -78,7 +78,11 @@ is part-way through the ADR-013 migration:
   investigator `rules-v1`), S9 (LangGraph AI investigator with a local
   Ollama model, `graph-v1`), S9.1 (evidence-grounded claim construction,
   `graph-v1.1`) and S9.2 (rules-guided AI investigation, `graph-v2`,
-  ADR-016) are implemented, not committed, and await developer review.
+  ADR-016) are committed (`9f5a65c`, verified 2026-12-18 at the start of S10).
+- S10 (first working product: FastAPI backend, SQLite persistence and the
+  Flutter Web dashboard, ADR-017) is implemented (2026-12-18), not
+  committed, and awaits developer review. Local setup:
+  `docs/LOCAL_DEVELOPMENT.md`.
 
 The latest verified test results, with dates, are in
 `engineering/TEST_RESULTS.md`. The M8.3 verification (2026-12-12) passed
@@ -186,7 +190,9 @@ The latest verified test results, with dates, are in
 - Rules and AI candidates for categories other than `redis_outage`
 - A runnable scenario whose expected outcome is an abstention, so a correct
   abstention rate cannot be measured yet
-- Remediation, a general evaluation framework, API and UI
+- Remediation and a general evaluation framework (the API and dashboard
+  exist since S10; an evaluation API does not, because there is no
+  evaluation contract to serve)
 
 ## AI Investigator
 
@@ -200,3 +206,21 @@ describes the rules-guided default (`graph-v2`). The original plan:
 - Explicit state, conditional routing, bounded tool calls and iterations
 - Structured diagnosis checked by a deterministic validator outside the LLM
 - No access to hidden ground truth; evaluation compares results with it
+
+## Product (S10)
+
+A locally runnable vertical slice (ADR-017):
+
+- **Backend** (`backend/src/sentinelops/api`, FastAPI): health, incidents,
+  incident detail, investigations (start, get, list) and their traces under
+  `/api/v1`. The API loads exported sealed stores from
+  `simulation/fixtures/incidents` and imports no simulation code.
+- **Persistence**: one SQLite table of investigation runs, holding the domain
+  `InvestigationResult` and `InvestigationTrace` as JSON. Records are
+  re-validated against the domain invariants on every read.
+- **Dashboard** (`frontend/`, Flutter Web): incident list, incident details
+  with the evidence summary, investigator selection and launch, the result
+  (diagnosed, abstained, failed or model unavailable) and the agent trace.
+- **Scope**: one runnable incident (the redis outage). `rules-v1` diagnoses
+  it. `graph-v2` with `qwen2.5:3b` abstained in the one live S10 run, as it
+  did in S9.2.
